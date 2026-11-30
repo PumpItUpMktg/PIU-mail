@@ -27,21 +27,25 @@ Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-close
   - `super_admin` — PIU staff, all tenants, no tenant of their own.
   - `office` — Office/Marketing within a tenant: approves Target Areas and sends.
   - `tech` — creates Target Areas and enters field notes; **cannot approve or send**.
-- **Frequency cap:** 90 days per address by default, overridable per Target
-  Area. Built in relay 03.
-  - *Pending owner confirmation:* the cap is enforced **per tenant across all
-    brands** by default (a home never gets two of the same company's mailers
-    in the window), with a per-tenant setting to switch to per-brand.
+- **Frequency cap (owner-confirmed 2026-11-30):** 90 days per address,
+  enforced **per tenant across all brands** (a home never gets two of the same
+  company's mailers in the window). Overridable per Target Area
+  (`target_areas.frequency_cap_days`, null = `PIU_FREQUENCY_CAP_DAYS`).
+  Enforced in relay 03.
 - **Target Area seeds:** a manually entered address ("Field find") or a Joby
   job (connector in relay 05).
 - **Naming** (built in relay 02):
   - Target Area: `{SUBDIVISION}-{COUNTY}-{YYMM}-{SEQ}`, e.g. `HERITAGEHILLS-MORRIS-2611-01`.
   - Each mailing appends `-S{n}`.
-  - **Confirmed:** subdivision is tech-entered; Office can edit it.
-  - *Defaults awaiting confirmation:* unknown subdivision → main street name;
-    YYMM = month the area was created; SEQ increments only when the same
-    subdivision + county + month already exists; county = full uppercase name
-    without "County".
+  - **Confirmed:** subdivision is tech-entered; Office can edit it (the name
+    follows: same county + month, next free SEQ).
+  - **Confirmed 2026-11-30** (`App\TargetAreas\NameGenerator`): no
+    subdivision → the seed's main street name (`12 N Main St` → `MAIN`,
+    `3 North St` → `NORTH`); YYMM = month created, in New Jersey time;
+    SEQ is per tenant and increments only when the same subdivision + county +
+    month already exists (soft-deleted areas count, so a name is never
+    reused); county = full uppercase name without "County", spaces removed
+    (`CAPEMAY`).
 - **Data retention:** keep **every** non-owner attribute the source provides.
   Owner identity fields are excluded (below).
 
@@ -121,6 +125,29 @@ Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-close
   depend on style**: use year built, lot size, stories/exterior, value
   within the municipality, proximity; style only as a booster.
 
+## Target Areas (relay 02)
+
+Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
+
+- `target_areas` (tenant-owned, `BelongsToTenant`, soft deletes, carries
+  `brand_id`, `seed_point` PostGIS point) and `target_area_parcels` (homes in
+  the area: `score`, `distance_m`, `source` suggested|manual, `included`).
+- `SeedResolver`: seed parcel from a parcel id, a map click (the home under
+  the point, else the nearest home within 30 m) or a typed address (needs a
+  ZIP or town; matched with `StreetNormalizer::key`).
+- `LookalikeFinder` scores homes 0-100 within the radius (defaults in
+  `config/piu.php` `lookalike`): year 30, lot 20, stories 15, exterior 10,
+  value 15 (**same municipality only**), proximity 10. A tolerance scores half
+  marks; twice it scores zero. Missing data drops a factor, but the
+  denominator never falls below 60 (a home with no data can't win on
+  proximity). Style (+5) and dwelling type (+3) are boosters only.
+- `TargetAreaBuilder` creates a draft (name + seed + criteria + suggested
+  homes) in one transaction and retries the next SEQ on a name clash.
+- `TargetAreaPolicy`: tech creates and edits own drafts; office also edits the
+  subdivision, approves (relay 03) and deletes drafts; super admin everything.
+- **Ops:** the Laravel Cloud scheduler must be on; `piu:scheduler-heartbeat`
+  runs every 15 min and `piu:status` reports it.
+
 ## Laravel Cloud notes
 
 - Queue and cache run on the **database** driver in production (no Redis
@@ -192,6 +219,8 @@ php artisan piu:import-nj-parcels      # all 21 counties, one job chain each
 php artisan piu:check-nj-parcels-freshness   # scheduled weekly
 php artisan piu:parcel-stats --county=MORRIS --sample-bldg=60 --statewide-rows=N
 php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes
+php artisan piu:status                 # PostGIS, scheduler heartbeat, queue, counties, freshness
+php artisan piu:reset-password you@example.com
 
 ./vendor/bin/pest
 ./vendor/bin/pint
