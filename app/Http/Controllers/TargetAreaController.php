@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\SeedType;
 use App\Mailing\Eligibility;
-use App\Maps\GoogleSatellite;
+use App\Maps\GoogleMaps;
 use App\Models\Brand;
 use App\Models\Parcel;
 use App\Models\TargetArea;
@@ -40,8 +40,8 @@ class TargetAreaController extends Controller
             'brands' => $this->brands(),
             'defaults' => LookalikeCriteria::make()->toArray(),
             'canCreate' => $user->can('create', TargetArea::class),
-            'mapStyle' => config('piu.map.style_url'),
-            'satellite' => app(GoogleSatellite::class)->basemap(),
+            'basemaps' => app(GoogleMaps::class)->basemaps(),
+            'addressAutocomplete' => app(GoogleMaps::class)->configured(),
             'center' => config('piu.map.center'),
         ]);
     }
@@ -175,8 +175,8 @@ class TargetAreaController extends Controller
                 'sendBack' => $user->can('sendBack', $area),
                 'archive' => $user->can('archive', $area),
             ],
-            'mapStyle' => config('piu.map.style_url'),
-            'satellite' => app(GoogleSatellite::class)->basemap(),
+            'basemaps' => app(GoogleMaps::class)->basemaps(),
+            'addressAutocomplete' => app(GoogleMaps::class)->configured(),
         ]);
     }
 

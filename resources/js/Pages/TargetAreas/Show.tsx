@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import Layout from '../../components/Layout';
 import ParcelMap from '../../components/ParcelMap';
 import { money } from '../../lib/http';
-import type { Criteria, Home, Homes, Mark, Satellite } from '../../lib/types';
+import type { Basemaps, Criteria, Home, Homes, Mark } from '../../lib/types';
 import { isBlocked, Legend } from '../Map';
 
 type Area = {
@@ -36,9 +36,9 @@ const STATUS: Record<string, { label: string; cls: string }> = {
     archived: { label: 'Archived', cls: 'bg-slate-200 text-slate-600' },
 };
 
-type Props = { area: Area; homes: Homes; seed: Home | null; can: Can; check: Check; history: Event[]; mapStyle: string; satellite: Satellite | null };
+type Props = { area: Area; homes: Homes; seed: Home | null; can: Can; check: Check; history: Event[]; basemaps: Basemaps };
 
-export default function Show({ area, homes, seed, can, check, history, mapStyle, satellite }: Props) {
+export default function Show({ area, homes, seed, can, check, history, basemaps }: Props) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const [sendingBack, setSendingBack] = useState(false);
     const [reason, setReason] = useState('');
@@ -148,7 +148,7 @@ export default function Show({ area, homes, seed, can, check, history, mapStyle,
 
                 <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
                     <div className="space-y-2">
-                        <ParcelMap styleUrl={mapStyle} satellite={satellite} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
+                        <ParcelMap basemaps={basemaps} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
                         <Legend />
                     </div>
 
