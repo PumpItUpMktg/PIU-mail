@@ -112,7 +112,7 @@ final class TargetAreaBuilder
 
         for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction(function () use ($area, $subdivision, $key) {
+                return DB::transaction(function () use ($area, $subdivision, $key, $by) {
                     $max = TargetArea::withoutGlobalScopes()->where('tenant_id', $area->tenant_id)
                         ->where('name_key', $key)->where('county', $area->county)->where('yymm', $area->yymm)->max('seq');
                     $seq = ((int) $max) + 1;
