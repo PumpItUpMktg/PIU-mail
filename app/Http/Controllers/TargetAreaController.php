@@ -1,0 +1,252 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\SeedType;
+use App\Models\Brand;
+use App\Models\Parcel;
+use App\Models\TargetArea;
+use App\Models\TargetAreaParcel;
+use App\Support\CurrentTenant;
+use App\TargetAreas\Lookalike;
+use App\TargetAreas\LookalikeCriteria;
+use App\TargetAreas\LookalikeFinder;
+use App\TargetAreas\NameGenerator;
+use App\TargetAreas\ParcelFeatures;
+use App\TargetAreas\SeedResolver;
+use App\TargetAreas\TargetAreaBuilder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class TargetAreaController extends Controller
+{
+    /** The map: pick a home, preview lookalikes, save a draft. */
+    public function map(Request $request): Response
+    {
+        $user = $request->user();
+
+        return Inertia::render('Map', [
+            'brands' => $this->brands(),
+            'defaults' => LookalikeCriteria::make()->toArray(),
+            'canCreate' => $user->can('create', TargetArea::class),
+            'mapStyle' => config('piu.map.style_url'),
+            'center' => config('piu.map.center'),
+        ]);
+    }
+
+    public function index(): Response
+    {
+        $areas = TargetArea::query()->with('brand:id,name', 'creator:id,name')->withCount(['members as homes' => fn ($q) => $q->where('included', true)])
+            ->latest()->limit(200)->get()
+            ->map(fn (TargetArea $a) => [
+                'id' => $a->id, 'name' => $a->name, 'status' => $a->status->value, 'brand' => $a->brand?->name,
+                'creator' => $a->creator?->name, 'homes' => $a->homes, 'created_at' => $a->created_at?->toDateString(),
+            ]);
+
+        return Inertia::render('TargetAreas/Index', ['areas' => $areas]);
+    }
+
+    /** GET /api/lookalikes?parcel_id=&brand_id=&subdivision=&radius_m=... : preview, writes nothing. */
+    public function preview(Request $request, SeedResolver $resolver, LookalikeFinder $finder, NameGenerator $names): JsonResponse
+    {
+        $data = $request->validate($this->criteriaRules() + [
+            'parcel_id' => ['required', 'string', 'exists:parcels,id'],
+            'brand_id' => ['nullable', 'string'],
+            'subdivision' => ['nullable', 'string', 'max:60'],
+        ]);
+
+        $seed = $resolver->fromParcel($data['parcel_id']);
+        abort_if($seed === null, 422, 'That parcel has no location.');
+
+        $criteria = LookalikeCriteria::make($this->criteriaInput($data));
+        $found = $finder->find($seed, $criteria);
+        $parcels = ParcelFeatures::query()->whereIn('id', $found->pluck('parcelId'))->get();
+        $extra = $found->mapWithKeys(fn (Lookalike $l) => [$l->parcelId => ['score' => $l->score, 'distance_m' => $l->distanceM, 'included' => true, 'source' => 'suggested']])->all();
+
+        $brand = isset($data['brand_id']) ? Brand::find($data['brand_id']) : null;
+        $name = $brand ? $names->next($brand->tenant_id, $data['subdivision'] ?? null, $seed->address(), $seed->county())['name'] : null;
+
+        return response()->json([
+            'name' => $name,
+            'criteria' => $criteria->toArray(),
+            'seed' => ParcelFeatures::collection(ParcelFeatures::query()->whereKey($seed->parcel->id)->get())['features'][0] ?? null,
+            'homes' => ParcelFeatures::collection($parcels, $extra),
+        ]);
+    }
+
+    public function store(Request $request, SeedResolver $resolver, TargetAreaBuilder $builder): RedirectResponse
+    {
+        Gate::authorize('create', TargetArea::class);
+
+        $data = $request->validate($this->criteriaRules() + [
+            'brand_id' => ['required', 'string'],
+            'parcel_id' => ['required', 'string', 'exists:parcels,id'],
+            'subdivision' => ['nullable', 'string', 'max:60'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'excluded' => ['array', 'max:5000'],
+            'excluded.*' => ['string'],
+            'added' => ['array', 'max:1000'],
+            'added.*' => ['string'],
+        ]);
+
+        // Tenant-scoped lookup: another company's brand is simply not found.
+        $brand = Brand::find($data['brand_id']);
+        if ($brand === null) {
+            return back()->withErrors(['brand_id' => 'Pick one of your brands.']);
+        }
+
+        $seed = $resolver->fromParcel($data['parcel_id']);
+        abort_if($seed === null, 422, 'That parcel has no location.');
+
+        $area = DB::transaction(function () use ($request, $builder, $brand, $seed, $data) {
+            $area = $builder->create(
+                $request->user(), $brand, $seed, $data['subdivision'] ?? null, $this->criteriaInput($data), $data['notes'] ?? null, SeedType::FieldFind,
+            );
+
+            if (! empty($data['excluded'])) {
+                TargetAreaParcel::where('target_area_id', $area->id)->whereIn('parcel_id', $data['excluded'])->update(['included' => false]);
+            }
+            Parcel::query()->residential()->whereIn('id', $data['added'] ?? [])->get()->each(fn (Parcel $p) => $builder->addParcel($area, $p));
+
+            return $area;
+        });
+
+        return redirect()->route('target-areas.show', $area->id)->with('success', "Saved {$area->name}.");
+    }
+
+    public function show(Request $request, string $id): Response
+    {
+        $area = TargetArea::with('brand:id,name', 'creator:id,name')->findOrFail($id);
+        Gate::authorize('view', $area);
+
+        $members = TargetAreaParcel::where('target_area_id', $area->id)->get()->keyBy('parcel_id');
+        $parcels = ParcelFeatures::query()->whereIn('id', $members->keys())->get();
+        $extra = $members->map(fn (TargetAreaParcel $m) => [
+            'score' => $m->score, 'distance_m' => $m->distance_m, 'included' => $m->included, 'source' => $m->source,
+        ])->all();
+        $seed = DB::selectOne('SELECT ST_Y(seed_point) AS lat, ST_X(seed_point) AS lng FROM target_areas WHERE id = ?', [$area->id]);
+        $user = $request->user();
+
+        return Inertia::render('TargetAreas/Show', [
+            'area' => [
+                'id' => $area->id, 'name' => $area->name, 'subdivision' => $area->subdivision, 'status' => $area->status->value,
+                'brand' => $area->brand?->name, 'creator' => $area->creator?->name, 'seed_address' => $area->seed_address,
+                'seed_parcel_id' => $area->seed_parcel_id, 'criteria' => $area->criteria, 'notes' => $area->notes,
+                'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->toDateTimeString(),
+                'lat' => (float) $seed->lat, 'lng' => (float) $seed->lng,
+            ],
+            'homes' => ParcelFeatures::collection($parcels, $extra),
+            'can' => [
+                'update' => $user->can('update', $area),
+                'editSubdivision' => $user->can('editSubdivision', $area),
+                'delete' => $user->can('delete', $area),
+            ],
+            'mapStyle' => config('piu.map.style_url'),
+        ]);
+    }
+
+    public function update(Request $request, TargetAreaBuilder $builder, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        $data = $request->validate([
+            'subdivision' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
+        ]);
+
+        if (array_key_exists('subdivision', $data)) {
+            Gate::authorize('editSubdivision', $area);
+            $builder->rename($area, $data['subdivision']);
+        }
+        if (array_key_exists('notes', $data)) {
+            Gate::authorize('update', $area);
+            $area->update(['notes' => $data['notes']]);
+        }
+
+        return back()->with('success', "Saved {$area->fresh()->name}.");
+    }
+
+    /** POST /target-areas/{id}/homes {parcel_id, included} : include, exclude or add a home. */
+    public function home(Request $request, TargetAreaBuilder $builder, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('update', $area);
+        $data = $request->validate(['parcel_id' => ['required', 'string'], 'included' => ['required', 'boolean']]);
+
+        $exists = TargetAreaParcel::where('target_area_id', $area->id)->where('parcel_id', $data['parcel_id'])->exists();
+        if ($exists) {
+            $builder->setIncluded($area, $data['parcel_id'], (bool) $data['included']);
+        } elseif ($data['included']) {
+            $builder->addParcel($area, Parcel::query()->residential()->findOrFail($data['parcel_id']));
+        }
+
+        return back();
+    }
+
+    public function destroy(string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('delete', $area);
+        $area->delete();
+
+        return redirect()->route('target-areas.index')->with('success', "Deleted {$area->name}.");
+    }
+
+    /** CSV of the included homes: "Current Resident" + site address. Never names. */
+    public function export(string $id): StreamedResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('view', $area);
+
+        return response()->streamDownload(function () use ($area) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, ['addressee', 'address', 'municipality', 'zip', 'county', 'score', 'source']);
+            DB::table('target_area_parcels as m')->join('parcels as p', 'p.id', '=', 'm.parcel_id')
+                ->where('m.target_area_id', $area->id)->where('m.included', true)
+                ->orderBy('p.site_address')
+                ->select('p.site_address', 'p.municipality', 'p.site_zip', 'p.county', 'm.score', 'm.source')
+                ->lazy(500, 'p.site_address')
+                ->each(fn ($r) => fputcsv($out, ['Current Resident', $r->site_address, $r->municipality, $r->site_zip, $r->county, $r->score, $r->source]));
+            fclose($out);
+        }, $area->name.'.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /** @return list<array{id: string, name: string}> */
+    private function brands(): array
+    {
+        // Tenant-scoped (super admins see every company's brands, labelled).
+        $bypass = app(CurrentTenant::class)->isBypassed();
+
+        return Brand::query()->with('tenant:id,name')->orderBy('name')->get()
+            ->map(fn (Brand $b) => ['id' => $b->id, 'name' => $bypass ? "{$b->name} ({$b->tenant?->name})" : $b->name])
+            ->values()->all();
+    }
+
+    /** @return array<string, list<string>> */
+    private function criteriaRules(): array
+    {
+        return [
+            'radius_m' => ['nullable', 'integer', 'between:50,5000'],
+            'year_tolerance' => ['nullable', 'integer', 'between:1,50'],
+            'acreage_tolerance' => ['nullable', 'numeric', 'between:0.01,2'],
+            'value_tolerance' => ['nullable', 'numeric', 'between:0.01,2'],
+            'min_score' => ['nullable', 'integer', 'between:0,100'],
+            'max_homes' => ['nullable', 'integer', 'between:1,5000'],
+            'owner_occupied_only' => ['nullable', 'boolean'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function criteriaInput(array $data): array
+    {
+        return array_intersect_key($data, $this->criteriaRules());
+    }
+}
