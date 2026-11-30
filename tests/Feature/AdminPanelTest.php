@@ -60,7 +60,7 @@ test('county Refresh and Retry failed queue an import', function () {
 
 test('the app login page renders (the map needs a signed-in user)', function () {
     $this->withoutVite()->get('/')->assertRedirect('/login');
-    $this->withoutVite()->get('/login')->assertOk()->assertSee('Auth/Login', false);
+    $this->withoutVite()->get('/login')->assertOk()->assertSee('Auth\\/Login', false);
 });
 
 test('parcel browser defaults to residential and its filters narrow results', function () {
