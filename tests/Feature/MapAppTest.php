@@ -56,7 +56,7 @@ test('the map page lists only the user\'s own brands', function () {
         ->where('brands', [['id' => $this->brand->id, 'name' => $this->brand->name]])
         ->where('defaults.radius_m', 800)
         ->where('canCreate', true)
-        ->has('mapStyle'));
+        ->has('basemaps'));
 });
 
 test('parcels come back as GeoJSON for the viewport, residential only, no owner data', function () {

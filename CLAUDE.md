@@ -13,6 +13,13 @@ free state parcel data.
 Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-closeout.md`) · 02 map + Target Areas ·
 03 suppression + approval · 04 Lob sending · 05 Joby connector + attribution.
 
+## Owner's working rule (2026-11-30)
+
+**Keep the system as simple as possible.** If something costs a few dollars
+more but makes the system better or simpler, the owner prefers it. **Never
+decide on cost alone: show the costs (with sources) and let the owner
+decide.** One provider beats a patchwork (e.g. all maps are Google).
+
 ## Locked product decisions
 
 - **Mail addressing:** "Current Resident" + street address. **No names are
@@ -155,17 +162,28 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
   `lookalikes` (preview, writes nothing). Target Areas are looked up with
   `findOrFail` inside controllers (after the tenant is resolved), so another
   company's area is a 404.
-- **Basemap:** `PIU_MAP_STYLE_URL` (default OpenFreeMap, no key). The map
-  element needs an inline `position:absolute` style: `maplibre-gl.css` sets
-  `position:relative` on it and a Tailwind class loses, collapsing the map to 0 px.
-- **Satellite** (`App\Maps\GoogleSatellite`, Google Map Tiles API, hybrid =
-  `mapType: satellite` + `layerRoadmap`): one session token shared by all
-  users, cached until a day before expiry (2 weeks); failures fall back to the
-  street map and back off 10 min. `GOOGLE_MAPS_API_KEY` (empty = no satellite).
-  The key is in browser tile URLs: restrict it to the Map Tiles API + the app's
-  website. The server's createSession sends `Referer: APP_URL` so a
-  website-restricted key works. Never log the key (it is in Google's URLs).
-  Google's copyright line (viewport endpoint) is shown whenever satellite is on.
+- **All maps are Google** (owner decision 2026-11-30; no other map provider).
+  `App\Maps\GoogleMaps`, one key `GOOGLE_MAPS_API_KEY`:
+  - Map Tiles API: "Map" = `roadmap`, "Satellite" = hybrid (`satellite` +
+    `layerRoadmap`). One session token per type, shared by all users, cached
+    until a day before expiry (2 weeks); a refused type backs off 10 min.
+    MapLibre draws them as raster layers on a blank built-in style (no
+    third-party style). With no key / Google down: plain background + notice;
+    homes still work. Google's copyright line (viewport endpoint) is always shown.
+  - Places API (New) address autocomplete, proxied by our server
+    (`/api/places/suggest`, `/api/places/pick`), New Jersey rectangle only.
+    One search = one billing session (UUID from the browser, renewed after
+    each pick); it ends with one Place Details Essentials call (field mask
+    `location,formattedAddress`), which makes the suggestions free. Google's
+    point is used once to find OUR parcel (`SeedResolver::fromPoint`, 60 m)
+    and is never stored (Google's terms). Places results may only be shown on
+    a Google map, which is why every map is Google. The assessor-record search
+    stays as a fallback.
+  - The key is in browser tile URLs: restrict it to Map Tiles API + Places API
+    (New) and the app's website. Server calls send `Referer: APP_URL` so a
+    website-restricted key works. Never log the key (it is in Google's URLs).
+- **Map element:** needs an inline `position:absolute` style: `maplibre-gl.css`
+  sets `position:relative` on it and a Tailwind class loses, collapsing the map to 0 px.
 - **Ops:** the Laravel Cloud scheduler must be on; `piu:scheduler-heartbeat`
   runs every 15 min and `piu:status` reports it.
 
@@ -269,7 +287,7 @@ php artisan piu:parcel-stats --county=MORRIS --sample-bldg=60 --statewide-rows=N
 php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes
 php artisan piu:status                 # PostGIS, scheduler heartbeat, queue, counties, freshness
 php artisan piu:reset-password you@example.com
-php artisan piu:check-google-maps      # satellite key end to end (names the Google setting to fix)
+php artisan piu:check-google-maps      # Google maps + address search end to end (names the setting to fix)
 
 ./vendor/bin/pest
 ./vendor/bin/pint

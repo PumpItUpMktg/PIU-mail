@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\SchedulerHeartbeat;
+use App\Maps\GoogleMaps;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
@@ -26,6 +27,10 @@ test('status reports a scheduler that never ran, then OK after a heartbeat', fun
     $this->artisan('piu:status')->expectsOutputToContain('NEVER RAN')->assertFailed();
 
     $this->artisan('piu:scheduler-heartbeat')->assertSuccessful();
+    config(['services.google_maps.key' => 'k']);
+    foreach (array_keys(GoogleMaps::MAP_TYPES) as $type) {
+        Cache::forever(GoogleMaps::SESSION_CACHE.$type, ['token' => 't', 'tileSize' => 256]);
+    }
     $this->artisan('piu:status')
         ->expectsOutputToContain('Scheduler      OK')
         ->expectsOutputToContain('0/21 loaded')
