@@ -72,12 +72,16 @@ final class GoogleSatellite
     private function createSession(string $key): ?array
     {
         try {
-            $res = Http::timeout(10)->acceptJson()->post(self::CREATE_SESSION_URL.'?key='.urlencode($key), [
-                'mapType' => 'satellite',
-                'language' => 'en-US',
-                'region' => 'US',
-                'layerTypes' => ['layerRoadmap'], // hybrid: roads + labels over imagery
-            ]);
+            // A key restricted to "Websites" checks the Referer, so the server
+            // presents the app's own address (APP_URL) like a browser would.
+            $res = Http::timeout(10)->acceptJson()
+                ->withHeaders(['Referer' => rtrim((string) config('app.url'), '/').'/'])
+                ->post(self::CREATE_SESSION_URL.'?key='.urlencode($key), [
+                    'mapType' => 'satellite',
+                    'language' => 'en-US',
+                    'region' => 'US',
+                    'layerTypes' => ['layerRoadmap'], // hybrid: roads + labels over imagery
+                ]);
         } catch (Throwable $e) {
             Log::warning('Google satellite session failed: '.class_basename($e));
 
