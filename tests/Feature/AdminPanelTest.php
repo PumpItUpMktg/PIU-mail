@@ -58,8 +58,9 @@ test('county Refresh and Retry failed queue an import', function () {
         ->and($morris->fresh()->status)->toBe(CountyStatus::Queued);
 });
 
-test('the Inertia placeholder home page renders', function () {
-    $this->withoutVite()->get('/')->assertOk()->assertSee('Home', false);
+test('the app login page renders (the map needs a signed-in user)', function () {
+    $this->withoutVite()->get('/')->assertRedirect('/login');
+    $this->withoutVite()->get('/login')->assertOk()->assertSee('Auth/Login', false);
 });
 
 test('parcel browser defaults to residential and its filters narrow results', function () {
