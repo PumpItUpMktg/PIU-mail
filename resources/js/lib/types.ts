@@ -44,5 +44,7 @@ export type SharedProps = {
 export type MarkKind = 'seed' | 'suggested' | 'excluded' | 'added' | 'blocked';
 export type Mark = { feature: Home; kind: MarkKind };
 
-/** Google satellite basemap (null when no key is configured). */
-export type Satellite = { tiles: string; tileSize: number; session: string; key: string; viewportUrl: string };
+/** One Google basemap (Map Tiles API). */
+export type Tileset = { tiles: string; tileSize: number; session: string; key: string; viewportUrl: string };
+/** The Google basemaps the server could open; empty when Google is not configured. */
+export type Basemaps = { roadmap?: Tileset; satellite?: Tileset };

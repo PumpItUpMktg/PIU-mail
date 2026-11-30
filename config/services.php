@@ -14,12 +14,12 @@ return [
     |
     */
 
-    // Google Maps Platform, Map Tiles API (satellite basemap). The key is sent
-    // to browsers in tile URLs, so restrict it in Google Cloud to the Map
-    // Tiles API and to this app's domain (HTTP referrer).
+    // Google Maps Platform: Map Tiles API (road map + satellite) and Places
+    // API (New) (address autocomplete). The key is sent to browsers in tile
+    // URLs, so restrict it in Google Cloud to those two APIs and to this
+    // app's website.
     'google_maps' => [
         'key' => env('GOOGLE_MAPS_API_KEY'),
-        'satellite' => (bool) env('GOOGLE_MAPS_SATELLITE', true),
     ],
 
     'postmark' => [

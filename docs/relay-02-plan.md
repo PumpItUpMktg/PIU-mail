@@ -49,7 +49,7 @@ are relay 03; Lob sending is relay 04.
 ## Part 2: the app (done, PR #11)
 
 - Office/Tech login to the Inertia app (tenant resolved from the user; brand picker).
-- Map (MapLibre GL + OpenFreeMap tiles, `PIU_MAP_STYLE_URL`): parcels as outlines fetched by
+- Map (MapLibre GL; Google road map + satellite since 2026-11-30, see CLAUDE.md): parcels as outlines fetched by
   viewport bbox from a JSON endpoint (residential only, capped per request,
   no owner data — there is none to send).
 - Create flow: click a home or type an address → suggested lookalikes shown on
@@ -61,9 +61,7 @@ are relay 03; Lob sending is relay 04.
 - "Use my location" (phone GPS) picks the home the tech is standing at.
 
 ### Not yet / follow-ups
-- Satellite imagery: needs a keyed tile provider (e.g. MapTiler); set
-  `PIU_MAP_STYLE_URL` to its style URL. Spotting cookie-cutter homes is easier
-  on aerial imagery.
+- Satellite imagery: done with Google Map Tiles API (PR #12), all-Google maps + Google address autocomplete (PR #14).
 - Address search matches the assessor's street line within a ZIP or the
   assessor's town name ("PARSIPPANY-TROY HILLS TWP"), not postal city names.
   Lob verification (relay 04) brings postal cities.

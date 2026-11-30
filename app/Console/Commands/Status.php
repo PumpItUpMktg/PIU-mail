@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\CountyStatus;
-use App\Maps\GoogleSatellite;
+use App\Maps\GoogleMaps;
 use App\Models\County;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -55,13 +55,15 @@ class Status extends Command
         $this->line(sprintf('Counties       %d/21 loaded%s', $loaded,
             $counts->except(CountyStatus::Loaded->value)->map(fn ($n, $s) => ", {$n} {$s}")->implode('')));
 
-        $session = Cache::get(GoogleSatellite::CACHE_KEY);
-        $this->line('Satellite      '.match (true) {
-            (string) config('services.google_maps.key') === '' => 'not configured (GOOGLE_MAPS_API_KEY empty: street map only)',
-            is_array($session) => 'OK (session cached)',
-            $session === false => 'FAILING: run php artisan piu:check-google-maps',
+        $sessions = collect(array_keys(GoogleMaps::MAP_TYPES))->map(fn ($t) => Cache::get(GoogleMaps::SESSION_CACHE.$t));
+        $google = match (true) {
+            (string) config('services.google_maps.key') === '' => 'NOT CONFIGURED: set GOOGLE_MAPS_API_KEY (maps show no imagery)',
+            $sessions->contains(false) => 'FAILING: run php artisan piu:check-google-maps',
+            $sessions->every(fn ($s) => is_array($s)) => 'OK (map sessions cached)',
             default => 'not checked yet: run php artisan piu:check-google-maps',
-        });
+        };
+        $this->line('Google maps    '.$google);
+        $problems += str_starts_with($google, 'OK') || str_starts_with($google, 'not checked') ? 0 : 1;
 
         $fresh = Cache::get(self::FRESHNESS_KEY);
         $this->line('Freshness      '.($fresh ? 'last checked '.CarbonImmutable::parse($fresh)->diffForHumans() : 'not run yet (weekly, Mondays 04:17)'));

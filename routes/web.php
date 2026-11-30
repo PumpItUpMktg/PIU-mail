@@ -36,6 +36,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/parcels', [ParcelController::class, 'index']);
         Route::get('/parcels/at', [ParcelController::class, 'at']);
         Route::get('/parcels/search', [ParcelController::class, 'search']);
+        Route::get('/places/suggest', [ParcelController::class, 'suggest']);
+        Route::get('/places/pick', [ParcelController::class, 'pick']);
         Route::get('/lookalikes', [TargetAreaController::class, 'preview']);
     });
 });

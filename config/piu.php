@@ -44,10 +44,8 @@ return [
         'owner_occupied_only' => false,
     ],
 
-    // Map for the app. OpenFreeMap needs no API key; swap the style URL for a
-    // satellite/hybrid style (e.g. MapTiler) once a key is chosen.
+    // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
-        'style_url' => env('PIU_MAP_STYLE_URL', 'https://tiles.openfreemap.org/styles/liberty'),
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],
     ],
 

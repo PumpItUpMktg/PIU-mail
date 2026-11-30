@@ -28,7 +28,7 @@ final class SeedResolver
     }
 
     /** The parcel under the point (residential preferred), else the nearest home within 30 m. */
-    public function fromPoint(float $lat, float $lng): ?Seed
+    public function fromPoint(float $lat, float $lng, int $nearestM = self::NEAREST_M): ?Seed
     {
         $point = 'ST_SetSRID(ST_MakePoint(?, ?), 4326)';
 
@@ -39,13 +39,13 @@ final class SeedResolver
         );
 
         if ($hit === null) {
-            $deg = self::NEAREST_M / 80000; // generous bbox at NJ latitudes
+            $deg = $nearestM / 80000; // generous bbox at NJ latitudes
             $hit = DB::selectOne(
                 "SELECT id FROM parcels
                  WHERE centroid && ST_Expand({$point}, ?) AND prop_class = '2'
                    AND ST_DWithin(centroid::geography, {$point}::geography, ?)
                  ORDER BY centroid::geography <-> {$point}::geography LIMIT 1",
-                [$lng, $lat, $deg, $lng, $lat, self::NEAREST_M, $lng, $lat],
+                [$lng, $lat, $deg, $lng, $lat, $nearestM, $lng, $lat],
             );
         }
 

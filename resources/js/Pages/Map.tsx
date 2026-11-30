@@ -3,21 +3,21 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Layout from '../components/Layout';
 import ParcelMap from '../components/ParcelMap';
 import { getJson, HttpError, money } from '../lib/http';
-import type { Brand, Criteria, Home, Homes, Mark, Satellite } from '../lib/types';
+import type { Basemaps, Brand, Criteria, Home, Homes, Mark } from '../lib/types';
 
 type Props = {
     brands: Brand[];
     defaults: Criteria;
     canCreate: boolean;
-    mapStyle: string;
-    satellite: Satellite | null;
+    basemaps: Basemaps;
+    addressAutocomplete: boolean;
     center: [number, number];
 };
 
 type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes; blocked: { eligible: number; suppressed: number; recently_mailed: number } };
 type Found = { lat: number; lng: number; feature: Home | null; residential: boolean };
 
-export default function MapPage({ brands, defaults, canCreate, mapStyle, satellite, center }: Props) {
+export default function MapPage({ brands, defaults, canCreate, basemaps, addressAutocomplete, center }: Props) {
     const [brandId, setBrandId] = useState(brands[0]?.id ?? '');
     const [seed, setSeed] = useState<Home | null>(null);
     const [criteria, setCriteria] = useState<Criteria>(defaults);
@@ -161,8 +161,7 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, satelli
             <Head title="New Target Area" />
             <div className="flex h-full flex-col md:flex-row">
                 <ParcelMap
-                    styleUrl={mapStyle}
-                    satellite={satellite}
+                    basemaps={basemaps}
                     center={center}
                     zoom={16}
                     marks={marks}
@@ -186,7 +185,22 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, satelli
                             <section className="space-y-3">
                                 <h2 className="font-semibold text-slate-900">1. Pick the job's home</h2>
                                 <p className="text-sm text-slate-600">Click the house on the map, search its address, or use your location.</p>
-                                <AddressSearch onPick={(f) => (pick(f), setFlyTo({ lat: f.lat, lng: f.lng, key: Date.now() }))} />
+                                {addressAutocomplete && (
+                                    <GoogleAddressSearch
+                                        onPick={(f) => (pick(f), setFlyTo({ lat: f.lat, lng: f.lng, key: Date.now() }))}
+                                        onMiss={setMessage}
+                                    />
+                                )}
+                                {addressAutocomplete ? (
+                                    <details className="text-sm">
+                                        <summary className="cursor-pointer text-slate-500">Search the assessor's records instead</summary>
+                                        <div className="mt-2">
+                                            <AddressSearch onPick={(f) => (pick(f), setFlyTo({ lat: f.lat, lng: f.lng, key: Date.now() }))} />
+                                        </div>
+                                    </details>
+                                ) : (
+                                    <AddressSearch onPick={(f) => (pick(f), setFlyTo({ lat: f.lat, lng: f.lng, key: Date.now() }))} />
+                                )}
                                 <button onClick={locate} className="w-full rounded border border-slate-300 px-3 py-2 text-sm">
                                     Use my location
                                 </button>
@@ -302,6 +316,90 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, satelli
                 </aside>
             </div>
         </Layout>
+    );
+}
+
+type Suggestion = { place_id: string; text: string };
+
+/**
+ * Google address autocomplete (New Jersey). One search = one Google billing
+ * session (a new token after each pick), so the suggestions are free and
+ * only the final lookup is billed. The server turns the address into our home.
+ */
+function GoogleAddressSearch({ onPick, onMiss }: { onPick: (f: Found) => void; onMiss: (message: string) => void }) {
+    const [q, setQ] = useState('');
+    const [items, setItems] = useState<Suggestion[]>([]);
+    const [active, setActive] = useState(0);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const session = useRef<string>(crypto.randomUUID());
+    const abort = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        if (q.trim().length < 3) {
+            setItems([]);
+            return;
+        }
+        const t = window.setTimeout(() => {
+            abort.current?.abort();
+            abort.current = new AbortController();
+            getJson<{ suggestions: Suggestion[] }>('/api/places/suggest', { q, session: session.current }, abort.current.signal)
+                .then((r) => (setItems(r.suggestions), setActive(0), setError(null)))
+                .catch((e) => e.name !== 'AbortError' && setError(e.message));
+        }, 250);
+        return () => window.clearTimeout(t);
+    }, [q]);
+
+    const choose = async (s: Suggestion) => {
+        setItems([]);
+        setQ(s.text);
+        setBusy(true);
+        const token = session.current;
+        session.current = crypto.randomUUID(); // the pick ends this billing session
+        try {
+            onPick(await getJson<Found>('/api/places/pick', { place_id: s.place_id, session: token }));
+        } catch (e) {
+            onMiss((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="relative">
+            <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') (e.preventDefault(), setActive((a) => Math.min(a + 1, items.length - 1)));
+                    if (e.key === 'ArrowUp') (e.preventDefault(), setActive((a) => Math.max(a - 1, 0)));
+                    if (e.key === 'Enter' && items[active]) (e.preventDefault(), choose(items[active]));
+                    if (e.key === 'Escape') setItems([]);
+                }}
+                placeholder="Start typing the job's address"
+                autoComplete="off"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+                aria-label="Job address"
+            />
+            {busy && <p className="mt-1 text-xs text-slate-500">Finding the home…</p>}
+            {error && <p className="mt-1 text-sm text-red-700">{error}</p>}
+            {items.length > 0 && (
+                <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded border border-slate-200 bg-white text-sm shadow-lg">
+                    {items.map((s, i) => (
+                        <li key={s.place_id}>
+                            <button
+                                type="button"
+                                onMouseDown={(e) => (e.preventDefault(), choose(s))}
+                                className={`w-full px-3 py-2 text-left ${i === active ? 'bg-slate-100' : 'hover:bg-slate-50'}`}
+                            >
+                                {s.text}
+                            </button>
+                        </li>
+                    ))}
+                    <li className="px-3 py-1 text-right text-[10px] text-slate-500">powered by Google</li>
+                </ul>
+            )}
+        </div>
     );
 }
 

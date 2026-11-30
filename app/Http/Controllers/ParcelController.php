@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Maps\GoogleMaps;
 use App\Models\Parcel;
 use App\TargetAreas\ParcelFeatures;
 use App\TargetAreas\SeedResolver;
@@ -15,6 +16,9 @@ class ParcelController extends Controller
     public const MAX_BBOX_AREA = 0.0008;
 
     public const MAX_FEATURES = 4000;
+
+    /** Google's point for an address can sit at the curb; this still finds the home. */
+    public const ADDRESS_NEAREST_M = 60;
 
     /** GET /api/parcels?bbox=west,south,east,north */
     public function index(Request $request): JsonResponse
@@ -69,6 +73,37 @@ class ParcelController extends Controller
             ->values();
 
         return response()->json(['results' => $results]);
+    }
+
+    /** GET /api/places/suggest?q=&session= : Google address suggestions (New Jersey). */
+    public function suggest(Request $request, GoogleMaps $google): JsonResponse
+    {
+        $data = $request->validate(['q' => ['required', 'string', 'max:120'], 'session' => ['required', 'uuid']]);
+        $suggestions = $google->autocomplete($data['q'], $data['session']);
+
+        return $suggestions === null
+            ? response()->json(['message' => 'Address search is unavailable right now. Click the house on the map instead.'], 503)
+            : response()->json(['suggestions' => $suggestions]);
+    }
+
+    /**
+     * GET /api/places/pick?place_id=&session= : the home at a chosen Google
+     * address (ends the search session). Google's point is used once to find
+     * our parcel and is not stored.
+     */
+    public function pick(Request $request, GoogleMaps $google, SeedResolver $resolver): JsonResponse
+    {
+        $data = $request->validate(['place_id' => ['required', 'string', 'max:300'], 'session' => ['required', 'uuid']]);
+        $place = $google->placeLocation($data['place_id'], $data['session']);
+        if ($place === null) {
+            return response()->json(['message' => 'Could not look up that address. Click the house on the map instead.'], 503);
+        }
+
+        $seed = $resolver->fromPoint($place['lat'], $place['lng'], self::ADDRESS_NEAREST_M);
+
+        return $seed
+            ? response()->json($this->seedJson($seed->parcel->id, $seed->lat, $seed->lng))
+            : response()->json(['message' => "No home found at {$place['address']}. Click the house on the map.", 'lat' => $place['lat'], 'lng' => $place['lng']], 404);
     }
 
     /** @return array<string, mixed> */
