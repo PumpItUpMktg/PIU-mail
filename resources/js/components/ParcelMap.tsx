@@ -160,7 +160,8 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
 
     return (
         <div className={`relative ${className ?? ''}`}>
-            <div ref={container} className="absolute inset-0" />
+            {/* Inline style: maplibre-gl.css sets position:relative on this element, which would beat a class and collapse it to 0 px. */}
+            <div ref={container} style={{ position: 'absolute', inset: 0 }} />
             {hint && (
                 <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/80 px-3 py-1 text-sm text-white">{hint}</div>
             )}

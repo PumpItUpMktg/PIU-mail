@@ -142,6 +142,9 @@ class TargetAreaController extends Controller
                 'lat' => (float) $seed->lat, 'lng' => (float) $seed->lng,
             ],
             'homes' => ParcelFeatures::collection($parcels, $extra),
+            'seed' => $area->seed_parcel_id
+                ? (ParcelFeatures::collection(ParcelFeatures::query()->whereKey($area->seed_parcel_id)->get())['features'][0] ?? null)
+                : null,
             'can' => [
                 'update' => $user->can('update', $area),
                 'editSubdivision' => $user->can('editSubdivision', $area),

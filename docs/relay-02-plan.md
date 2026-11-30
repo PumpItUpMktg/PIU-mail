@@ -14,7 +14,7 @@ are relay 03; Lob sending is relay 04.
   only within the same subdivision + county + month. County = full uppercase
   name without "County".
 
-## Part 1: backend (this PR)
+## Part 1: backend (done, PR #10)
 
 | Piece | Where |
 | ----- | ----- |
@@ -46,10 +46,10 @@ are relay 03; Lob sending is relay 04.
 - Defaults: radius 800 m, min score 60, max 250 homes, owner-occupied filter off.
   Residential only (`prop_class = 2`, single-family). The seed home itself is excluded.
 
-## Part 2: the app (next PR)
+## Part 2: the app (done, PR #11)
 
 - Office/Tech login to the Inertia app (tenant resolved from the user; brand picker).
-- Map (MapLibre GL + OSM/OpenFreeMap tiles): parcels as outlines fetched by
+- Map (MapLibre GL + OpenFreeMap tiles, `PIU_MAP_STYLE_URL`): parcels as outlines fetched by
   viewport bbox from a JSON endpoint (residential only, capped per request,
   no owner data — there is none to send).
 - Create flow: click a home or type an address → suggested lookalikes shown on
@@ -58,6 +58,17 @@ are relay 03; Lob sending is relay 04.
   notes → save draft. Shows the generated name before saving.
 - Target Area list + detail (map, homes, CSV export of addresses only).
 - Office: edit subdivision (renames), delete drafts.
+- "Use my location" (phone GPS) picks the home the tech is standing at.
+
+### Not yet / follow-ups
+- Satellite imagery: needs a keyed tile provider (e.g. MapTiler); set
+  `PIU_MAP_STYLE_URL` to its style URL. Spotting cookie-cutter homes is easier
+  on aerial imagery.
+- Address search matches the assessor's street line within a ZIP or the
+  assessor's town name ("PARSIPPANY-TROY HILLS TWP"), not postal city names.
+  Lob verification (relay 04) brings postal cities.
+- A Target Area is created from one seed; re-running the lookalike search on a
+  saved draft (changing the radius after saving) is not built yet.
 
 ## Out of scope here
 

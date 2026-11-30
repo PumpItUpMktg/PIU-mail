@@ -159,7 +159,7 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, center 
                 <ParcelMap
                     styleUrl={mapStyle}
                     center={center}
-                    zoom={14}
+                    zoom={16}
                     marks={marks}
                     showAllParcels
                     fitKey={fitKey}

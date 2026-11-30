@@ -132,7 +132,7 @@ test('list and detail pages show the area; other companies get a 404', function 
     $this->actingAs($this->tech)->get('/target-areas')->assertInertia(fn (Assert $p) => $p->component('TargetAreas/Index')
         ->where('areas.0.name', 'HERITAGEHILLS-MORRIS-2611-01')->where('areas.0.homes', 2));
     $this->actingAs($this->tech)->get("/target-areas/{$area->id}")->assertInertia(fn (Assert $p) => $p->component('TargetAreas/Show')
-        ->where('area.name', $area->name)->has('homes.features', 2)
+        ->where('area.name', $area->name)->has('homes.features', 2)->where('seed.id', $this->seedHome->id)
         ->where('can.update', true)->where('can.editSubdivision', false)->where('can.delete', false));
 
     $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id]);

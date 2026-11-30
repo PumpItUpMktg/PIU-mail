@@ -145,6 +145,19 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
   homes) in one transaction and retries the next SEQ on a name clash.
 - `TargetAreaPolicy`: tech creates and edits own drafts; office also edits the
   subdivision, approves (relay 03) and deletes drafts; super admin everything.
+- **App** (Inertia, session login at `/login`, every route behind `auth`):
+  `/` is the create map (pick a home by click / address / GPS, live
+  lookalike preview with sliders, click homes to remove/add, save draft);
+  `/target-areas` list; `/target-areas/{id}` detail (map, homes, rename for
+  Office, notes, delete, CSV of "Current Resident" + address). Map JSON lives
+  under `/api/*` (session auth, throttled): `parcels?bbox=` (residential
+  outlines, max ~2.5 km viewport, 4,000 homes), `parcels/at`, `parcels/search`,
+  `lookalikes` (preview, writes nothing). Target Areas are looked up with
+  `findOrFail` inside controllers (after the tenant is resolved), so another
+  company's area is a 404.
+- **Basemap:** `PIU_MAP_STYLE_URL` (default OpenFreeMap, no key). The map
+  element needs an inline `position:absolute` style: `maplibre-gl.css` sets
+  `position:relative` on it and a Tailwind class loses, collapsing the map to 0 px.
 - **Ops:** the Laravel Cloud scheduler must be on; `piu:scheduler-heartbeat`
   runs every 15 min and `piu:status` reports it.
 
@@ -180,8 +193,8 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
 | Database | Postgres + **PostGIS** (Laravel Cloud Serverless Postgres / Neon) |
 | Queue / cache | Redis |
 | Keys | ULID primary keys everywhere |
-| Admin | Filament at `/admin` (super_admin only in relay 01) |
-| App UI | Inertia + React + TypeScript + Vite (placeholder page until relay 02) |
+| Admin | Filament at `/admin` (super_admin only) |
+| App UI | Inertia + React + TypeScript + Vite; MapLibre GL map (relay 02) |
 | Tests | Pest, against **real PostGIS** (no SQLite) |
 | Style | Pint |
 | Hosting | Laravel Cloud |

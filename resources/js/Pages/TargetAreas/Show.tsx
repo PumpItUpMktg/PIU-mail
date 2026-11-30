@@ -23,20 +23,20 @@ type Area = {
     lng: number;
 };
 
-type Props = { area: Area; homes: Homes; can: { update: boolean; editSubdivision: boolean; delete: boolean }; mapStyle: string };
+type Props = { area: Area; homes: Homes; seed: Home | null; can: { update: boolean; editSubdivision: boolean; delete: boolean }; mapStyle: string };
 
-export default function Show({ area, homes, can, mapStyle }: Props) {
+export default function Show({ area, homes, seed, can, mapStyle }: Props) {
     const [subdivision, setSubdivision] = useState(area.subdivision ?? '');
     const [notes, setNotes] = useState(area.notes ?? '');
 
-    const marks: Mark[] = useMemo(
-        () =>
-            homes.features.map((h) => ({
-                feature: h,
-                kind: h.properties.included === false ? 'excluded' : h.properties.source === 'manual' ? 'added' : 'suggested',
-            })),
-        [homes],
-    );
+    const marks: Mark[] = useMemo(() => {
+        const out: Mark[] = homes.features.map((h) => ({
+            feature: h,
+            kind: h.properties.included === false ? 'excluded' : h.properties.source === 'manual' ? 'added' : 'suggested',
+        }));
+        if (seed) out.push({ feature: seed, kind: 'seed' });
+        return out;
+    }, [homes, seed]);
     const included = homes.features.filter((h) => h.properties.included !== false);
     const sorted = [...homes.features].sort((a, b) => (b.properties.score ?? -1) - (a.properties.score ?? -1));
 
