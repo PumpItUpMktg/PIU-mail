@@ -74,3 +74,36 @@ test('the map and detail pages pass the satellite basemap to the browser', funct
         ->where('satellite.tileSize', 256)
         ->where('satellite.session', 'SESSION-TOKEN'));
 });
+
+test('check command passes end to end and reports each step', function () {
+    Http::fake([
+        'tile.googleapis.com/v1/createSession*' => Http::response(['session' => 'S', 'expiry' => (string) now()->addDays(14)->timestamp, 'tileWidth' => 256]),
+        'tile.googleapis.com/v1/2dtiles/*' => Http::response('JPEGBYTES', 200, ['Content-Type' => 'image/jpeg']),
+        'tile.googleapis.com/tile/v1/viewport*' => Http::response(['copyright' => 'Imagery ©2026 Maxar', 'maxZoomRects' => []]),
+    ]);
+
+    $this->artisan('piu:check-google-maps')
+        ->expectsOutputToContain('Satellite tile   OK')
+        ->expectsOutputToContain('Imagery ©2026 Maxar')
+        ->expectsOutputToContain('Satellite is working.')
+        ->assertSuccessful();
+});
+
+test('check command explains Google errors as the setting to fix, never printing the key', function (array $error, string $hint) {
+    Http::fake(['tile.googleapis.com/v1/createSession*' => Http::response(['error' => $error], 403)]);
+
+    $this->artisan('piu:check-google-maps')
+        ->expectsOutputToContain($hint)
+        ->doesntExpectOutputToContain('test-key-123')
+        ->assertFailed();
+})->with([
+    'referrer' => [['status' => 'PERMISSION_DENIED', 'message' => 'Requests from referer https://mail.example.com/ are blocked.', 'details' => [['reason' => 'API_KEY_HTTP_REFERRER_BLOCKED']]], "Website restrictions don't include https://mail.example.com/*"],
+    'api off' => [['status' => 'PERMISSION_DENIED', 'message' => 'Map Tiles API has not been used in project 123 before or it is disabled.', 'details' => [['reason' => 'SERVICE_DISABLED']]], 'enable "Map Tiles API"'],
+    'restricted' => [['status' => 'PERMISSION_DENIED', 'message' => 'Requests to this API tile.googleapis.com method are blocked.', 'details' => [['reason' => 'API_KEY_SERVICE_BLOCKED']]], 'API restrictions don\'t allow "Map Tiles API"'],
+    'bad key test-key-123' => [['status' => 'INVALID_ARGUMENT', 'message' => 'API key not valid: test-key-123', 'details' => [['reason' => 'API_KEY_INVALID']]], 'the key is wrong'],
+]);
+
+test('status shows the satellite state', function () {
+    config(['services.google_maps.key' => null]);
+    $this->artisan('piu:status')->expectsOutputToContain('Satellite      not configured');
+});
