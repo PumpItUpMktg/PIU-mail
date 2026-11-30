@@ -37,27 +37,35 @@ final class NameGenerator
         return $street !== '' ? $street : 'UNNAMED';
     }
 
-    /** "12 N Main Street" -> MAIN; "45 Mount Pleasant Ave" -> MTPLEASANT. */
+    /**
+     * "12 N Main Street" -> MAIN; "45 Mount Pleasant Ave" -> MOUNTPLEASANT;
+     * "3 North St" -> NORTH (a direction that is the name itself stays).
+     */
     public static function mainStreet(?string $address): string
     {
-        $key = StreetNormalizer::key($address);
-        if ($key === null) {
+        $tidy = StreetNormalizer::tidy($address);
+        if ($tidy === null) {
             return '';
         }
 
-        $words = explode(' ', $key);
-        // House number (and unit-like fragments such as "12A" or "12-14").
+        $words = array_values(array_filter(
+            preg_split('/\s+/', trim((string) preg_replace('/[^A-Z0-9 ]/', ' ', str_replace(['.', "'"], '', $tidy)))) ?: [],
+            fn (string $w) => $w !== '',
+        ));
+        $abbr = fn (string $w): string => StreetNormalizer::WORDS[$w] ?? $w;
+
+        // House number (and fragments such as "12A" or "12-14").
         while ($words !== [] && preg_match('/^\d/', $words[0])) {
             array_shift($words);
         }
-        if (count($words) > 1 && in_array($words[0], self::DIRECTIONS, true)) {
+        if (count($words) > 1 && in_array($abbr(end($words)), self::DIRECTIONS, true)) {
+            array_pop($words);
+        }
+        if (count($words) > 1 && in_array($abbr(end($words)), self::SUFFIXES, true)) {
+            array_pop($words);
+        }
+        if (count($words) > 1 && in_array($abbr($words[0]), self::DIRECTIONS, true)) {
             array_shift($words);
-        }
-        if (count($words) > 1 && in_array(end($words), self::DIRECTIONS, true)) {
-            array_pop($words);
-        }
-        if (count($words) > 1 && in_array(end($words), self::SUFFIXES, true)) {
-            array_pop($words);
         }
 
         return self::alnum(implode('', $words));
