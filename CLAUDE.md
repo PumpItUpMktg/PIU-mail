@@ -242,6 +242,7 @@ php artisan piu:parcel-stats --county=MORRIS --sample-bldg=60 --statewide-rows=N
 php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes
 php artisan piu:status                 # PostGIS, scheduler heartbeat, queue, counties, freshness
 php artisan piu:reset-password you@example.com
+php artisan piu:check-google-maps      # satellite key end to end (names the Google setting to fix)
 
 ./vendor/bin/pest
 ./vendor/bin/pint
