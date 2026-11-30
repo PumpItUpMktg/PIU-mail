@@ -82,6 +82,7 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
                         'seed', '#dc2626',
                         'added', '#2563eb',
                         'excluded', '#94a3b8',
+                        'blocked', '#7c3aed',
                         // suggested: amber (weak) -> green (strong)
                         ['interpolate', ['linear'], ['coalesce', ['get', 'score'], 0], 50, '#f59e0b', 75, '#84cc16', 95, '#16a34a'],
                     ],
@@ -93,7 +94,7 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
                 type: 'line',
                 source: 'marks',
                 paint: {
-                    'line-color': ['match', ['get', 'kind'], 'seed', '#7f1d1d', 'added', '#1e3a8a', 'excluded', '#64748b', '#14532d'],
+                    'line-color': ['match', ['get', 'kind'], 'seed', '#7f1d1d', 'added', '#1e3a8a', 'excluded', '#64748b', 'blocked', '#4c1d95', '#14532d'],
                     'line-width': ['match', ['get', 'kind'], 'seed', 2.5, 1.2],
                     'line-dasharray': ['match', ['get', 'kind'], 'excluded', ['literal', [2, 2]], ['literal', [1, 0]]],
                 },
@@ -257,6 +258,9 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
                     <div className="text-slate-600">{hover.properties.municipality}</div>
                     <div className="mt-1 text-slate-700">{hover.properties.summary || 'No building details'}</div>
                     {hover.properties.score != null && <div className="mt-1 font-medium text-green-700">Lookalike score {Math.round(hover.properties.score)}</div>}
+                    {hover.properties.eligibility && hover.properties.eligibility !== 'eligible' && (
+                        <div className="mt-1 font-medium text-violet-700">Won't be mailed: {hover.properties.eligibility_detail}</div>
+                    )}
                 </div>
             )}
         </div>
