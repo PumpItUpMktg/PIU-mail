@@ -163,7 +163,7 @@ test('CSV export lists included homes as Current Resident + address only', funct
     $csv = $this->actingAs($this->tech)->get("/target-areas/{$area->id}/export")->assertOk()->streamedContent();
     $lines = array_values(array_filter(explode("\n", $csv)));
 
-    expect($lines[0])->toBe('addressee,address,municipality,zip,county,score,source')
+    expect($lines[0])->toBe('addressee,address,municipality,zip,county,score,source,status,status_detail')
         ->and($lines)->toHaveCount(2)
-        ->and($lines[1])->toStartWith('"Current Resident",');
+        ->and($lines[1])->toStartWith('"Current Resident",')->toEndWith(',eligible,');
 });

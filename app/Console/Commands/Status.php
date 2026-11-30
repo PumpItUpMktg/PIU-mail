@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\CountyStatus;
+use App\Maps\GoogleSatellite;
 use App\Models\County;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -53,6 +54,14 @@ class Status extends Command
         $loaded = (int) ($counts[CountyStatus::Loaded->value] ?? 0);
         $this->line(sprintf('Counties       %d/21 loaded%s', $loaded,
             $counts->except(CountyStatus::Loaded->value)->map(fn ($n, $s) => ", {$n} {$s}")->implode('')));
+
+        $session = Cache::get(GoogleSatellite::CACHE_KEY);
+        $this->line('Satellite      '.match (true) {
+            (string) config('services.google_maps.key') === '' => 'not configured (GOOGLE_MAPS_API_KEY empty: street map only)',
+            is_array($session) => 'OK (session cached)',
+            $session === false => 'FAILING: run php artisan piu:check-google-maps',
+            default => 'not checked yet: run php artisan piu:check-google-maps',
+        });
 
         $fresh = Cache::get(self::FRESHNESS_KEY);
         $this->line('Freshness      '.($fresh ? 'last checked '.CarbonImmutable::parse($fresh)->diffForHumans() : 'not run yet (weekly, Mondays 04:17)'));

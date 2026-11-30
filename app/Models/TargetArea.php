@@ -32,6 +32,8 @@ class TargetArea extends Model
             'criteria' => 'array',
             'seq' => 'integer',
             'frequency_cap_days' => 'integer',
+            'approved_at' => 'datetime',
+            'submitted_at' => 'datetime',
         ];
     }
 
@@ -51,6 +53,24 @@ class TargetArea extends Model
     public function seedParcel(): BelongsTo
     {
         return $this->belongsTo(Parcel::class, 'seed_parcel_id');
+    }
+
+    /** @return HasMany<TargetAreaLog, $this> */
+    public function history(): HasMany
+    {
+        return $this->hasMany(TargetAreaLog::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    /** @return HasMany<Mailing, $this> */
+    public function mailings(): HasMany
+    {
+        return $this->hasMany(Mailing::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     /** @return HasMany<TargetAreaParcel, $this> */

@@ -31,7 +31,7 @@ Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-close
   enforced **per tenant across all brands** (a home never gets two of the same
   company's mailers in the window). Overridable per Target Area
   (`target_areas.frequency_cap_days`, null = `PIU_FREQUENCY_CAP_DAYS`).
-  Enforced in relay 03.
+  Enforced in relay 03 (`App\Mailing\Eligibility`).
 - **Target Area seeds:** a manually entered address ("Field find") or a Joby
   job (connector in relay 05).
 - **Naming** (built in relay 02):
@@ -169,6 +169,33 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
 - **Ops:** the Laravel Cloud scheduler must be on; `piu:scheduler-heartbeat`
   runs every 15 min and `piu:status` reports it.
 
+## Approval, suppression, frequency cap (relay 03)
+
+Plan and assumptions in `docs/relay-03-plan.md`.
+
+- **Approval** (`App\TargetAreas\Approval`): Draft → submit (creator or
+  Office) → Pending → Office approves (frozen) or sends back with a required
+  reason (→ Draft); Office may approve a draft directly; Approved → archive.
+  Every change (and create / rename) is logged in `target_area_events`
+  (`TargetAreaLog`). Routes: `POST /target-areas/{id}/{submit|approve|send-back|archive}`.
+  Tech edits own drafts only; pending areas are Office-only; approved = frozen.
+- **Suppression** (`suppressions`, `App\Suppression\SuppressionList`, page
+  `/suppressions`): per company, all brands unless `brand_id` is set; reason
+  enum `SuppressionReason`; optional `expires_on`; soft-deleted on removal.
+  Anyone adds (incl. CSV `address,zip[,reason,note]`), only Office removes.
+  Matches a home by `parcel_id` OR `address_key` (= `StreetNormalizer::key`
+  + `|` + ZIP). A typed address is matched to a parcel by ZIP, then (postal
+  ZIP ≠ ZCTA near boundaries) by parcels within 2 km of that ZIP's area.
+- **Frequency cap** (`App\Mailing\Eligibility`): a home is blocked when the
+  company (ANY brand) has a non-cancelled `mailing_recipients` row within cap
+  days before or after the mail date (the area's cap, default 90). Suppression
+  wins when both apply. Relay 04 must send only to `eligible` homes.
+- `mailings` (`{AREA}-S{n}`) + `mailing_recipients` (tenant + mail_date
+  denormalized for the cap lookup) exist now; relay 04 creates and sends them.
+- Detail page shows eligible / suppressed / recently-mailed counts, per-home
+  status, history and the allowed actions; the map preview colours blocked
+  homes violet; the CSV has `status` + `status_detail`.
+
 ## Laravel Cloud notes
 
 - Queue and cache run on the **database** driver in production (no Redis
@@ -242,6 +269,7 @@ php artisan piu:parcel-stats --county=MORRIS --sample-bldg=60 --statewide-rows=N
 php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes
 php artisan piu:status                 # PostGIS, scheduler heartbeat, queue, counties, freshness
 php artisan piu:reset-password you@example.com
+php artisan piu:check-google-maps      # satellite key end to end (names the Google setting to fix)
 
 ./vendor/bin/pest
 ./vendor/bin/pint

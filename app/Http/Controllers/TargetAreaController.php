@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Enums\SeedType;
+use App\Mailing\Eligibility;
 use App\Maps\GoogleSatellite;
 use App\Models\Brand;
 use App\Models\Parcel;
 use App\Models\TargetArea;
 use App\Models\TargetAreaParcel;
 use App\Support\CurrentTenant;
+use App\TargetAreas\Approval;
 use App\TargetAreas\Lookalike;
 use App\TargetAreas\LookalikeCriteria;
 use App\TargetAreas\LookalikeFinder;
@@ -27,6 +29,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TargetAreaController extends Controller
 {
+    public function __construct(private readonly Eligibility $eligibility) {}
+
     /** The map: pick a home, preview lookalikes, save a draft. */
     public function map(Request $request): Response
     {
@@ -72,6 +76,11 @@ class TargetAreaController extends Controller
         $extra = $found->mapWithKeys(fn (Lookalike $l) => [$l->parcelId => ['score' => $l->score, 'distance_m' => $l->distanceM, 'included' => true, 'source' => 'suggested']])->all();
 
         $brand = isset($data['brand_id']) ? Brand::find($data['brand_id']) : null;
+        $eligibility = $brand ? $this->eligibility->check($brand->tenant_id, $brand->id, $found->pluck('parcelId')->all(), (int) config('piu.frequency_cap.default_days', 90)) : collect();
+        foreach ($eligibility as $parcelId => $e) {
+            $extra[$parcelId]['eligibility'] = $e['status'];
+            $extra[$parcelId]['eligibility_detail'] = $e['detail'];
+        }
         $name = $brand ? $names->next($brand->tenant_id, $data['subdivision'] ?? null, $seed->address(), $seed->county())['name'] : null;
 
         return response()->json([
@@ -79,6 +88,7 @@ class TargetAreaController extends Controller
             'criteria' => $criteria->toArray(),
             'seed' => ParcelFeatures::collection(ParcelFeatures::query()->whereKey($seed->parcel->id)->get())['features'][0] ?? null,
             'homes' => ParcelFeatures::collection($parcels, $extra),
+            'blocked' => Eligibility::counts($eligibility),
         ]);
     }
 
@@ -124,13 +134,16 @@ class TargetAreaController extends Controller
 
     public function show(Request $request, string $id): Response
     {
-        $area = TargetArea::with('brand:id,name', 'creator:id,name')->findOrFail($id);
+        $area = TargetArea::with('brand:id,name', 'creator:id,name', 'approver:id,name', 'history.user:id,name')->findOrFail($id);
         Gate::authorize('view', $area);
 
         $members = TargetAreaParcel::where('target_area_id', $area->id)->get()->keyBy('parcel_id');
         $parcels = ParcelFeatures::query()->whereIn('id', $members->keys())->get();
+        $eligibility = $this->eligibility->forArea($area);
         $extra = $members->map(fn (TargetAreaParcel $m) => [
             'score' => $m->score, 'distance_m' => $m->distance_m, 'included' => $m->included, 'source' => $m->source,
+            'eligibility' => $eligibility[$m->parcel_id]['status'] ?? null,
+            'eligibility_detail' => $eligibility[$m->parcel_id]['detail'] ?? null,
         ])->all();
         $seed = DB::selectOne('SELECT ST_Y(seed_point) AS lat, ST_X(seed_point) AS lng FROM target_areas WHERE id = ?', [$area->id]);
         $user = $request->user();
@@ -140,9 +153,15 @@ class TargetAreaController extends Controller
                 'id' => $area->id, 'name' => $area->name, 'subdivision' => $area->subdivision, 'status' => $area->status->value,
                 'brand' => $area->brand?->name, 'creator' => $area->creator?->name, 'seed_address' => $area->seed_address,
                 'seed_parcel_id' => $area->seed_parcel_id, 'criteria' => $area->criteria, 'notes' => $area->notes,
-                'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->toDateTimeString(),
+                'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
                 'lat' => (float) $seed->lat, 'lng' => (float) $seed->lng,
+                'approver' => $area->approver?->name, 'approved_at' => $area->approved_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
             ],
+            'check' => Eligibility::counts($eligibility) + ['as_of' => now(config('piu.timezone'))->toDateString()],
+            'history' => $area->history->map(fn ($h) => [
+                'event' => $h->event->label(), 'user' => $h->user?->name, 'note' => $h->note,
+                'at' => $h->created_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
+            ])->values(),
             'homes' => ParcelFeatures::collection($parcels, $extra),
             'seed' => $area->seed_parcel_id
                 ? (ParcelFeatures::collection(ParcelFeatures::query()->whereKey($area->seed_parcel_id)->get())['features'][0] ?? null)
@@ -151,6 +170,10 @@ class TargetAreaController extends Controller
                 'update' => $user->can('update', $area),
                 'editSubdivision' => $user->can('editSubdivision', $area),
                 'delete' => $user->can('delete', $area),
+                'submit' => $user->can('submit', $area),
+                'approve' => $user->can('approve', $area),
+                'sendBack' => $user->can('sendBack', $area),
+                'archive' => $user->can('archive', $area),
             ],
             'mapStyle' => config('piu.map.style_url'),
             'satellite' => app(GoogleSatellite::class)->basemap(),
@@ -167,7 +190,7 @@ class TargetAreaController extends Controller
 
         if (array_key_exists('subdivision', $data)) {
             Gate::authorize('editSubdivision', $area);
-            $builder->rename($area, $data['subdivision']);
+            $builder->rename($area, $data['subdivision'], $request->user());
         }
         if (array_key_exists('notes', $data)) {
             Gate::authorize('update', $area);
@@ -194,6 +217,30 @@ class TargetAreaController extends Controller
         return back();
     }
 
+    /** POST /target-areas/{id}/{action}: submit | approve | send-back | archive */
+    public function transition(Request $request, Approval $approval, string $id, string $action): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        $data = $request->validate(['note' => [$action === 'send-back' ? 'required' : 'nullable', 'string', 'max:2000']]);
+        $user = $request->user();
+
+        try {
+            match ($action) {
+                'submit' => $approval->submit($user, $area),
+                'approve' => $approval->approve($user, $area, $data['note'] ?? null),
+                'send-back' => $approval->sendBack($user, $area, (string) $data['note']),
+                'archive' => $approval->archive($user, $area),
+                default => abort(404),
+            };
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['status' => $e->getMessage()]);
+        }
+
+        $done = ['submit' => 'Submitted for approval', 'approve' => 'Approved', 'send-back' => 'Sent back', 'archive' => 'Archived'][$action];
+
+        return back()->with('success', "{$done}: {$area->name}.");
+    }
+
     public function destroy(string $id): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
@@ -211,13 +258,15 @@ class TargetAreaController extends Controller
 
         return response()->streamDownload(function () use ($area) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['addressee', 'address', 'municipality', 'zip', 'county', 'score', 'source']);
+            $eligibility = $this->eligibility->forArea($area);
+            fputcsv($out, ['addressee', 'address', 'municipality', 'zip', 'county', 'score', 'source', 'status', 'status_detail']);
             DB::table('target_area_parcels as m')->join('parcels as p', 'p.id', '=', 'm.parcel_id')
                 ->where('m.target_area_id', $area->id)->where('m.included', true)
                 ->orderBy('p.site_address')
-                ->select('p.site_address', 'p.municipality', 'p.site_zip', 'p.county', 'm.score', 'm.source')
-                ->lazy(500, 'p.site_address')
-                ->each(fn ($r) => fputcsv($out, ['Current Resident', $r->site_address, $r->municipality, $r->site_zip, $r->county, $r->score, $r->source]));
+                ->select('p.id', 'p.site_address', 'p.municipality', 'p.site_zip', 'p.county', 'm.score', 'm.source')
+                ->get()
+                ->each(fn ($r) => fputcsv($out, ['Current Resident', $r->site_address, $r->municipality, $r->site_zip, $r->county, $r->score, $r->source,
+                    $eligibility[$r->id]['status'] ?? Eligibility::ELIGIBLE, $eligibility[$r->id]['detail'] ?? '']));
             fclose($out);
         }, $area->name.'.csv', ['Content-Type' => 'text/csv']);
     }

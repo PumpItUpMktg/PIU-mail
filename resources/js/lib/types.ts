@@ -15,6 +15,9 @@ export type HomeProps = {
     distance_m?: number | null;
     included?: boolean;
     source?: 'suggested' | 'manual';
+    /** Relay 03: whether the company may mail this home today. */
+    eligibility?: 'eligible' | 'suppressed' | 'recently_mailed' | null;
+    eligibility_detail?: string | null;
 };
 
 export type Home = Feature<MultiPolygon, HomeProps>;
@@ -38,7 +41,7 @@ export type SharedProps = {
 };
 
 /** How a home is drawn on top of the plain parcel outlines. */
-export type MarkKind = 'seed' | 'suggested' | 'excluded' | 'added';
+export type MarkKind = 'seed' | 'suggested' | 'excluded' | 'added' | 'blocked';
 export type Mark = { feature: Home; kind: MarkKind };
 
 /** Google satellite basemap (null when no key is configured). */

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\ParcelController;
+use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
 use Illuminate\Support\Facades\Route;
 
@@ -22,6 +23,13 @@ Route::middleware('auth')->group(function () {
     Route::delete('/target-areas/{id}', [TargetAreaController::class, 'destroy'])->name('target-areas.destroy');
     Route::post('/target-areas/{id}/homes', [TargetAreaController::class, 'home'])->name('target-areas.home');
     Route::get('/target-areas/{id}/export', [TargetAreaController::class, 'export'])->name('target-areas.export');
+    Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
+        ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');
+
+    Route::get('/suppressions', [SuppressionController::class, 'index'])->name('suppressions.index');
+    Route::post('/suppressions', [SuppressionController::class, 'store'])->name('suppressions.store');
+    Route::post('/suppressions/import', [SuppressionController::class, 'import'])->name('suppressions.import');
+    Route::delete('/suppressions/{id}', [SuppressionController::class, 'destroy'])->name('suppressions.destroy');
 
     // JSON for the map (session-authenticated, read-only).
     Route::prefix('api')->middleware('throttle:240,1')->group(function () {

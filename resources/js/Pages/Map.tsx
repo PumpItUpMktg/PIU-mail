@@ -14,7 +14,7 @@ type Props = {
     center: [number, number];
 };
 
-type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes };
+type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes; blocked: { eligible: number; suppressed: number; recently_mailed: number } };
 type Found = { lat: number; lng: number; feature: Home | null; residential: boolean };
 
 export default function MapPage({ brands, defaults, canCreate, mapStyle, satellite, center }: Props) {
@@ -61,7 +61,10 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, satelli
     const included = suggested.filter((h) => !excluded.has(h.properties.id)).length + added.size;
 
     const marks: Mark[] = useMemo(() => {
-        const out: Mark[] = suggested.map((h) => ({ feature: h, kind: excluded.has(h.properties.id) ? 'excluded' : 'suggested' }));
+        const out: Mark[] = suggested.map((h) => ({
+            feature: h,
+            kind: excluded.has(h.properties.id) ? 'excluded' : isBlocked(h) ? 'blocked' : 'suggested',
+        }));
         added.forEach((h) => out.push({ feature: h, kind: 'added' }));
         if (seed) out.push({ feature: seed, kind: 'seed' });
         return out;
@@ -214,6 +217,13 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, satelli
                                         {excluded.size > 0 && ` · ${excluded.size} removed`}
                                         {added.size > 0 && ` · ${added.size} added`}
                                     </div>
+                                    {preview && preview.blocked.suppressed + preview.blocked.recently_mailed > 0 && (
+                                        <p className="rounded bg-violet-50 px-3 py-2 text-xs text-violet-900">
+                                            {preview.blocked.suppressed > 0 && `${preview.blocked.suppressed} on the do-not-mail list. `}
+                                            {preview.blocked.recently_mailed > 0 && `${preview.blocked.recently_mailed} mailed by your company in the last 90 days. `}
+                                            They stay in the area but won't be mailed.
+                                        </p>
+                                    )}
                                     <Legend />
                                     <p className="text-xs text-slate-500">Click a coloured home to remove it (click again to restore). Click any other home to add it.</p>
 
@@ -358,6 +368,8 @@ function Slider(props: { label: string; value: number; min: number; max: number;
     );
 }
 
+export const isBlocked = (h: Home) => !!h.properties.eligibility && h.properties.eligibility !== 'eligible';
+
 export function Legend() {
     const item = (color: string, label: string, dashed = false) => (
         <span className="flex items-center gap-1">
@@ -371,6 +383,7 @@ export function Legend() {
             {item('#16a34a', 'Strong match')}
             {item('#f59e0b', 'Weaker match')}
             {item('#2563eb', 'Added')}
+            {item('#7c3aed', "Won't be mailed")}
             {item('#cbd5e1', 'Removed', true)}
         </div>
     );
