@@ -8,6 +8,7 @@ use App\Parcels\ParcelImporter;
 use App\Parcels\Source\NjParcelSource;
 use App\Parcels\SourceValues;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 class CheckNjParcelsFreshness extends Command
@@ -46,6 +47,7 @@ class CheckNjParcelsFreshness extends Command
             }
         }
 
+        Cache::forever(Status::FRESHNESS_KEY, now()->toIso8601String());
         $this->line("{$queued} county re-import(s) queued.");
 
         return self::SUCCESS;

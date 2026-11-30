@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Parcel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)
@@ -18,4 +20,27 @@ function ownerSentinels(): array
 function fixturePath(string $name): string
 {
     return __DIR__.'/Fixtures/'.$name;
+}
+
+/**
+ * A parcel with a small square outline (about 20 m) centred on lat/lng. The
+ * parcels_set_derived trigger fills centroid.
+ *
+ * @param  array<string, mixed>  $attrs
+ */
+function makeParcel(float $lat, float $lng, array $attrs = []): Parcel
+{
+    $h = 0.0001;
+
+    return Parcel::create($attrs + [
+        'county' => 'MORRIS',
+        'municipality' => 'PARSIPPANY-TROY HILLS TWP',
+        'site_address' => fake()->unique()->numberBetween(1, 9999).' TEST ST',
+        'prop_class' => '2',
+        'dwell_units' => 1,
+        'source_attributes' => [],
+        'geom' => DB::raw(sprintf(
+            'ST_Multi(ST_MakeEnvelope(%.7F, %.7F, %.7F, %.7F, 4326))', $lng - $h, $lat - $h, $lng + $h, $lat + $h,
+        )),
+    ]);
 }

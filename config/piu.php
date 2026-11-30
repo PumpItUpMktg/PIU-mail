@@ -20,6 +20,30 @@ return [
         'residential_max_dwell' => (int) env('PARCELS_RESIDENTIAL_MAX_DWELL', 1),
     ],
 
+    // Business timezone: Target Area names use the month the area was
+    // created in New Jersey, not UTC.
+    'timezone' => env('PIU_TIMEZONE', 'America/New_York'),
+
+    // Owner-confirmed 2026-11-30: a home gets at most one mailer from the same
+    // COMPANY (tenant) within this many days, across ALL of its brands.
+    // Overridable per Target Area. Enforced in relay 03.
+    'frequency_cap' => [
+        'default_days' => (int) env('PIU_FREQUENCY_CAP_DAYS', 90),
+        'scope' => 'tenant',
+    ],
+
+    // Lookalike-home defaults for a new Target Area (relay 02). Style is a
+    // booster only: it is unknown for most homes.
+    'lookalike' => [
+        'radius_m' => (int) env('PIU_LOOKALIKE_RADIUS_M', 800),
+        'year_tolerance' => 5,         // years
+        'acreage_tolerance' => 0.30,   // +/- 30 %
+        'value_tolerance' => 0.25,     // +/- 25 %, same municipality only
+        'min_score' => 60,             // 0-100
+        'max_homes' => 250,
+        'owner_occupied_only' => false,
+    ],
+
     'zcta' => [
         'layer_url' => env('ZCTA_LAYER_URL', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1'),
         'page_size' => 200,

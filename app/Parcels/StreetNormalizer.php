@@ -10,7 +10,7 @@ namespace App\Parcels;
 final class StreetNormalizer
 {
     /** @var array<string, string> */
-    private const WORDS = [
+    public const WORDS = [
         'STREET' => 'ST', 'STR' => 'ST',
         'AVENUE' => 'AVE', 'AV' => 'AVE',
         'ROAD' => 'RD',
