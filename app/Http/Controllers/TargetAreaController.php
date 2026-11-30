@@ -153,9 +153,9 @@ class TargetAreaController extends Controller
                 'id' => $area->id, 'name' => $area->name, 'subdivision' => $area->subdivision, 'status' => $area->status->value,
                 'brand' => $area->brand?->name, 'creator' => $area->creator?->name, 'seed_address' => $area->seed_address,
                 'seed_parcel_id' => $area->seed_parcel_id, 'criteria' => $area->criteria, 'notes' => $area->notes,
-                'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->toDateTimeString(),
+                'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
                 'lat' => (float) $seed->lat, 'lng' => (float) $seed->lng,
-                'approver' => $area->approver?->name, 'approved_at' => $area->approved_at?->toDateTimeString(),
+                'approver' => $area->approver?->name, 'approved_at' => $area->approved_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
             ],
             'check' => Eligibility::counts($eligibility) + ['as_of' => now(config('piu.timezone'))->toDateString()],
             'history' => $area->history->map(fn ($h) => [

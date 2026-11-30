@@ -34,6 +34,10 @@ relay builds the gates relay 04 must pass through.
    cap has history to check; relay 04 fills them when it sends through Lob.
    Mailing names: `{AREA}-S{n}`.
 
+## Status
+
+Built in PR #13 (see CLAUDE.md "Approval, suppression, frequency cap").
+
 ## What gets built
 
 | Piece | Where |

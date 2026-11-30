@@ -214,3 +214,14 @@ test('suppression page: tech adds by address, CSV import, office removes; compan
     $this->actingAs($this->tech)->post('/suppressions', ['street' => '18 N Main St', 'zip' => '07054', 'reason' => 'do_not_mail', 'brand_id' => $foreignBrand->id])
         ->assertStatus(422);
 });
+
+test('a typed postal ZIP that differs from the parcel\'s ZCTA still finds the home nearby', function () {
+    // ZCTA 07058 covers the street, but the parcels carry 07054.
+    DB::statement("INSERT INTO zctas (zcta5, geom, created_at, updated_at) VALUES ('07058', ST_Multi(ST_MakeEnvelope(-74.43, 40.855, -74.41, 40.865, 4326)), now(), now())");
+
+    $s = app(SuppressionList::class)->addAddress($this->tech, $this->tenant->id, '14 North Main Street', '07058', SuppressionReason::DoNotMail);
+
+    expect($s->parcel_id)->toBe($this->a->id)
+        ->and(app(Eligibility::class)->forArea($this->area)[$this->a->id]['status'])->toBe('suppressed')
+        ->and(app(SeedResolver::class)->searchAddress('14 N Main St', zip: '07060'))->toBeEmpty(); // unknown ZIP: no guess
+});
