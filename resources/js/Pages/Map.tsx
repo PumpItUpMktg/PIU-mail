@@ -3,20 +3,21 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Layout from '../components/Layout';
 import ParcelMap from '../components/ParcelMap';
 import { getJson, HttpError, money } from '../lib/http';
-import type { Brand, Criteria, Home, Homes, Mark } from '../lib/types';
+import type { Brand, Criteria, Home, Homes, Mark, Satellite } from '../lib/types';
 
 type Props = {
     brands: Brand[];
     defaults: Criteria;
     canCreate: boolean;
     mapStyle: string;
+    satellite: Satellite | null;
     center: [number, number];
 };
 
 type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes };
 type Found = { lat: number; lng: number; feature: Home | null; residential: boolean };
 
-export default function MapPage({ brands, defaults, canCreate, mapStyle, center }: Props) {
+export default function MapPage({ brands, defaults, canCreate, mapStyle, satellite, center }: Props) {
     const [brandId, setBrandId] = useState(brands[0]?.id ?? '');
     const [seed, setSeed] = useState<Home | null>(null);
     const [criteria, setCriteria] = useState<Criteria>(defaults);
@@ -158,6 +159,7 @@ export default function MapPage({ brands, defaults, canCreate, mapStyle, center 
             <div className="flex h-full flex-col md:flex-row">
                 <ParcelMap
                     styleUrl={mapStyle}
+                    satellite={satellite}
                     center={center}
                     zoom={16}
                     marks={marks}

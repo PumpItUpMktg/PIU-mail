@@ -2,11 +2,21 @@ import maplibregl, { type GeoJSONSource, type LngLatLike, type Map as MlMap } fr
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import { getJson } from '../lib/http';
-import type { Home, Homes, Mark } from '../lib/types';
+import type { Home, Homes, Mark, Satellite } from '../lib/types';
 
 /** Parcel outlines load from this zoom (about one neighbourhood on screen). */
 const MIN_PARCEL_ZOOM = 15.5;
 const EMPTY: Homes = { type: 'FeatureCollection', features: [] };
+const SAT_PREF = 'piu:basemap';
+
+/** Remembered per browser; storage can be unavailable (private mode), so never required. */
+function prefersSatellite(): boolean {
+    try {
+        return window.localStorage.getItem(SAT_PREF) !== 'map';
+    } catch {
+        return true;
+    }
+}
 
 type Props = {
     styleUrl: string;
@@ -20,10 +30,12 @@ type Props = {
     fitKey?: string | null;
     flyTo?: { lat: number; lng: number; key: number } | null;
     onClick?: (lat: number, lng: number, home: Home | null) => void;
+    /** Google satellite imagery; without it only the street map is offered. */
+    satellite?: Satellite | null;
     className?: string;
 };
 
-export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllParcels = false, fitKey, flyTo, onClick, className }: Props) {
+export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllParcels = false, fitKey, flyTo, onClick, satellite, className }: Props) {
     const container = useRef<HTMLDivElement>(null);
     const mapRef = useRef<MlMap | null>(null);
     const loaded = useRef<Map<string, Home>>(new Map());
@@ -31,6 +43,8 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
     const [ready, setReady] = useState(false);
     const [hint, setHint] = useState<string | null>(null);
     const [hover, setHover] = useState<Home | null>(null);
+    const [useSat, setUseSat] = useState(() => !!satellite && prefersSatellite());
+    const [copyright, setCopyright] = useState<string | null>(null);
     clickRef.current = onClick;
 
     useEffect(() => {
@@ -46,6 +60,11 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
         map.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
 
         map.on('load', () => {
+            if (satellite) {
+                // Above the street style (it hides it), below the parcel outlines.
+                map.addSource('satellite', { type: 'raster', tiles: [satellite.tiles], tileSize: satellite.tileSize, maxzoom: 20 });
+                map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: 'none' } });
+            }
             map.addSource('parcels', { type: 'geojson', data: EMPTY, promoteId: 'id' });
             map.addSource('marks', { type: 'geojson', data: EMPTY, promoteId: 'id' });
 
@@ -97,6 +116,54 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
         return () => map.remove();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [styleUrl]);
+
+    // Satellite on/off; outlines go light so they show on imagery.
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map || !ready || !satellite) return;
+        map.setLayoutProperty('satellite', 'visibility', useSat ? 'visible' : 'none');
+        map.setPaintProperty('parcels-line', 'line-color', useSat ? '#fef3c7' : '#475569');
+        map.setPaintProperty('parcels-line', 'line-opacity', useSat ? 0.85 : 0.7);
+        try {
+            window.localStorage.setItem(SAT_PREF, useSat ? 'satellite' : 'map');
+        } catch {
+            /* preference only */
+        }
+    }, [useSat, ready, satellite]);
+
+    // Google requires its copyright line for the imagery in view.
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map || !ready || !satellite || !useSat) {
+            setCopyright(null);
+            return;
+        }
+        let abort: AbortController | null = null;
+        const update = () => {
+            abort?.abort();
+            abort = new AbortController();
+            const b = map.getBounds();
+            const qs = new URLSearchParams({
+                session: satellite.session,
+                key: satellite.key,
+                zoom: String(Math.round(map.getZoom())),
+                north: String(b.getNorth()),
+                south: String(b.getSouth()),
+                east: String(b.getEast()),
+                west: String(b.getWest()),
+            });
+            fetch(`${satellite.viewportUrl}?${qs}`, { signal: abort.signal })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((j) => setCopyright(j?.copyright ?? null))
+                .catch(() => {});
+        };
+        map.on('moveend', update);
+        update();
+        return () => {
+            map.off('moveend', update);
+            abort?.abort();
+        };
+    }, [useSat, ready, satellite]);
 
     // Plain outlines for the visible area.
     useEffect(() => {
@@ -162,6 +229,25 @@ export default function ParcelMap({ styleUrl, center, zoom = 16, marks, showAllP
         <div className={`relative ${className ?? ''}`}>
             {/* Inline style: maplibre-gl.css sets position:relative on this element, which would beat a class and collapse it to 0 px. */}
             <div ref={container} style={{ position: 'absolute', inset: 0 }} />
+            {satellite && (
+                <div className="absolute top-3 left-3 flex overflow-hidden rounded-md bg-white text-sm shadow">
+                    {(['map', 'satellite'] as const).map((mode) => (
+                        <button
+                            key={mode}
+                            onClick={() => setUseSat(mode === 'satellite')}
+                            className={`px-3 py-1.5 ${useSat === (mode === 'satellite') ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
+                        >
+                            {mode === 'map' ? 'Map' : 'Satellite'}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {satellite && useSat && (
+                <div className="pointer-events-none absolute right-12 bottom-1 max-w-[60%] truncate rounded bg-white/80 px-1.5 text-[10px] text-slate-700">
+                    <span className="font-semibold">Google Maps</span>
+                    {copyright ? ` · ${copyright}` : ''}
+                </div>
+            )}
             {hint && (
                 <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/80 px-3 py-1 text-sm text-white">{hint}</div>
             )}

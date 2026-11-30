@@ -158,6 +158,14 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
 - **Basemap:** `PIU_MAP_STYLE_URL` (default OpenFreeMap, no key). The map
   element needs an inline `position:absolute` style: `maplibre-gl.css` sets
   `position:relative` on it and a Tailwind class loses, collapsing the map to 0 px.
+- **Satellite** (`App\Maps\GoogleSatellite`, Google Map Tiles API, hybrid =
+  `mapType: satellite` + `layerRoadmap`): one session token shared by all
+  users, cached until a day before expiry (2 weeks); failures fall back to the
+  street map and back off 10 min. `GOOGLE_MAPS_API_KEY` (empty = no satellite).
+  The key is in browser tile URLs: restrict it to the Map Tiles API + the app's
+  website. The server's createSession sends `Referer: APP_URL` so a
+  website-restricted key works. Never log the key (it is in Google's URLs).
+  Google's copyright line (viewport endpoint) is shown whenever satellite is on.
 - **Ops:** the Laravel Cloud scheduler must be on; `piu:scheduler-heartbeat`
   runs every 15 min and `piu:status` reports it.
 
