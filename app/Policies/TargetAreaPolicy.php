@@ -3,13 +3,15 @@
 namespace App\Policies;
 
 use App\Enums\Role;
+use App\Enums\TargetAreaStatus;
 use App\Models\TargetArea;
 use App\Models\User;
 
 /**
- * Tech: creates Target Areas and edits their own drafts (notes, homes).
- * Office: everything a tech can, plus edit the subdivision, approve, delete.
- * Super admin: everything, every tenant. Approval itself ships in relay 03.
+ * Tech: creates Target Areas, edits and submits their own drafts.
+ * Office: also edits any draft or pending area, renames (subdivision),
+ * approves, sends back, archives and deletes drafts.
+ * Super admin: everything, every company. Approved areas are frozen.
  */
 class TargetAreaPolicy
 {
@@ -28,28 +30,56 @@ class TargetAreaPolicy
         return ($user->isSuperAdmin() || $user->tenant_id !== null) && $user->role->canCreateTargetAreas();
     }
 
+    /** Homes and notes. Drafts: the creator or Office. Pending: Office only. */
     public function update(User $user, TargetArea $area): bool
     {
-        if (! $this->sameCompany($user, $area) || ! $area->isEditable()) {
+        if (! $this->sameCompany($user, $area)) {
             return false;
         }
 
-        return $user->role !== Role::Tech || $area->created_by === $user->id;
+        return match ($area->status) {
+            TargetAreaStatus::Draft => $this->isOffice($user) || $area->created_by === $user->id,
+            TargetAreaStatus::PendingApproval => $this->isOffice($user),
+            default => false,
+        };
     }
 
     public function editSubdivision(User $user, TargetArea $area): bool
     {
-        return $this->sameCompany($user, $area) && $user->role !== Role::Tech;
+        return $this->sameCompany($user, $area) && $this->isOffice($user)
+            && in_array($area->status, [TargetAreaStatus::Draft, TargetAreaStatus::PendingApproval], true);
+    }
+
+    public function submit(User $user, TargetArea $area): bool
+    {
+        return $area->status === TargetAreaStatus::Draft && $this->update($user, $area);
     }
 
     public function approve(User $user, TargetArea $area): bool
     {
-        return $this->sameCompany($user, $area) && $user->role->canApproveTargetAreas();
+        return $this->sameCompany($user, $area) && $user->role->canApproveTargetAreas()
+            && in_array($area->status, [TargetAreaStatus::Draft, TargetAreaStatus::PendingApproval], true);
+    }
+
+    public function sendBack(User $user, TargetArea $area): bool
+    {
+        return $this->sameCompany($user, $area) && $user->role->canApproveTargetAreas()
+            && $area->status === TargetAreaStatus::PendingApproval;
+    }
+
+    public function archive(User $user, TargetArea $area): bool
+    {
+        return $this->sameCompany($user, $area) && $this->isOffice($user) && $area->status === TargetAreaStatus::Approved;
     }
 
     public function delete(User $user, TargetArea $area): bool
     {
-        return $this->sameCompany($user, $area) && $user->role !== Role::Tech && $area->isEditable();
+        return $this->sameCompany($user, $area) && $this->isOffice($user) && $area->status === TargetAreaStatus::Draft;
+    }
+
+    private function isOffice(User $user): bool
+    {
+        return $user->role !== Role::Tech;
     }
 
     private function sameCompany(User $user, TargetArea $area): bool

@@ -167,7 +167,7 @@ class TargetAreaController extends Controller
 
         if (array_key_exists('subdivision', $data)) {
             Gate::authorize('editSubdivision', $area);
-            $builder->rename($area, $data['subdivision']);
+            $builder->rename($area, $data['subdivision'], $request->user());
         }
         if (array_key_exists('notes', $data)) {
             Gate::authorize('update', $area);

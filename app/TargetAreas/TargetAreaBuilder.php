@@ -3,6 +3,7 @@
 namespace App\TargetAreas;
 
 use App\Enums\SeedType;
+use App\Enums\TargetAreaEvent;
 use App\Enums\TargetAreaStatus;
 use App\Models\Brand;
 use App\Models\Parcel;
@@ -81,6 +82,8 @@ final class TargetAreaBuilder
                         ])->all());
                     }
 
+                    Approval::log($area, $user, TargetAreaEvent::Created);
+
                     return $area->refresh();
                 });
             } catch (QueryException $e) {
@@ -96,7 +99,7 @@ final class TargetAreaBuilder
      * Change the subdivision (Office). The name follows: same county and
      * month, next free SEQ for the new subdivision.
      */
-    public function rename(TargetArea $area, ?string $subdivision): TargetArea
+    public function rename(TargetArea $area, ?string $subdivision, ?User $by = null): TargetArea
     {
         $subdivision = self::clean($subdivision);
         $key = NameGenerator::subdivisionKey($subdivision, $area->seed_address);
@@ -114,12 +117,14 @@ final class TargetAreaBuilder
                         ->where('name_key', $key)->where('county', $area->county)->where('yymm', $area->yymm)->max('seq');
                     $seq = ((int) $max) + 1;
 
+                    $old = $area->name;
                     $area->update([
                         'subdivision' => $subdivision,
                         'name_key' => $key,
                         'seq' => $seq,
                         'name' => NameGenerator::format($key, $area->county, $area->yymm, $seq),
                     ]);
+                    Approval::log($area, $by, TargetAreaEvent::Renamed, "{$old} → {$area->name}");
 
                     return $area;
                 });
