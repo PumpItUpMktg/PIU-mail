@@ -40,3 +40,6 @@ export type SharedProps = {
 /** How a home is drawn on top of the plain parcel outlines. */
 export type MarkKind = 'seed' | 'suggested' | 'excluded' | 'added';
 export type Mark = { feature: Home; kind: MarkKind };
+
+/** Google satellite basemap (null when no key is configured). */
+export type Satellite = { tiles: string; tileSize: number; session: string; key: string; viewportUrl: string };

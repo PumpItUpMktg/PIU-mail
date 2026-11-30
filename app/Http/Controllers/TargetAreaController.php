@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\SeedType;
+use App\Maps\GoogleSatellite;
 use App\Models\Brand;
 use App\Models\Parcel;
 use App\Models\TargetArea;
@@ -36,6 +37,7 @@ class TargetAreaController extends Controller
             'defaults' => LookalikeCriteria::make()->toArray(),
             'canCreate' => $user->can('create', TargetArea::class),
             'mapStyle' => config('piu.map.style_url'),
+            'satellite' => app(GoogleSatellite::class)->basemap(),
             'center' => config('piu.map.center'),
         ]);
     }
@@ -151,6 +153,7 @@ class TargetAreaController extends Controller
                 'delete' => $user->can('delete', $area),
             ],
             'mapStyle' => config('piu.map.style_url'),
+            'satellite' => app(GoogleSatellite::class)->basemap(),
         ]);
     }
 

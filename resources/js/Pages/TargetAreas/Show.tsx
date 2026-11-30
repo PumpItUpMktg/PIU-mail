@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import Layout from '../../components/Layout';
 import ParcelMap from '../../components/ParcelMap';
 import { money } from '../../lib/http';
-import type { Criteria, Home, Homes, Mark } from '../../lib/types';
+import type { Criteria, Home, Homes, Mark, Satellite } from '../../lib/types';
 import { Legend } from '../Map';
 
 type Area = {
@@ -23,9 +23,9 @@ type Area = {
     lng: number;
 };
 
-type Props = { area: Area; homes: Homes; seed: Home | null; can: { update: boolean; editSubdivision: boolean; delete: boolean }; mapStyle: string };
+type Props = { area: Area; homes: Homes; seed: Home | null; can: { update: boolean; editSubdivision: boolean; delete: boolean }; mapStyle: string; satellite: Satellite | null };
 
-export default function Show({ area, homes, seed, can, mapStyle }: Props) {
+export default function Show({ area, homes, seed, can, mapStyle, satellite }: Props) {
     const [subdivision, setSubdivision] = useState(area.subdivision ?? '');
     const [notes, setNotes] = useState(area.notes ?? '');
 
@@ -80,7 +80,7 @@ export default function Show({ area, homes, seed, can, mapStyle }: Props) {
 
                 <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
                     <div className="space-y-2">
-                        <ParcelMap styleUrl={mapStyle} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
+                        <ParcelMap styleUrl={mapStyle} satellite={satellite} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
                         <Legend />
                     </div>
 
