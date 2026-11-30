@@ -1,7 +1,33 @@
 <?php
 
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\ParcelController;
+use App\Http\Controllers\TargetAreaController;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
-// Placeholder Inertia page. Relay 02 adds the Target Area map.
-Route::get('/', fn () => Inertia::render('Home', ['appName' => config('app.name')]));
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [LoginController::class, 'show'])->name('login');
+    Route::post('/login', [LoginController::class, 'store']);
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
+
+    Route::get('/', [TargetAreaController::class, 'map'])->name('map');
+
+    Route::get('/target-areas', [TargetAreaController::class, 'index'])->name('target-areas.index');
+    Route::post('/target-areas', [TargetAreaController::class, 'store'])->name('target-areas.store');
+    Route::get('/target-areas/{id}', [TargetAreaController::class, 'show'])->name('target-areas.show');
+    Route::patch('/target-areas/{id}', [TargetAreaController::class, 'update'])->name('target-areas.update');
+    Route::delete('/target-areas/{id}', [TargetAreaController::class, 'destroy'])->name('target-areas.destroy');
+    Route::post('/target-areas/{id}/homes', [TargetAreaController::class, 'home'])->name('target-areas.home');
+    Route::get('/target-areas/{id}/export', [TargetAreaController::class, 'export'])->name('target-areas.export');
+
+    // JSON for the map (session-authenticated, read-only).
+    Route::prefix('api')->middleware('throttle:240,1')->group(function () {
+        Route::get('/parcels', [ParcelController::class, 'index']);
+        Route::get('/parcels/at', [ParcelController::class, 'at']);
+        Route::get('/parcels/search', [ParcelController::class, 'search']);
+        Route::get('/lookalikes', [TargetAreaController::class, 'preview']);
+    });
+});

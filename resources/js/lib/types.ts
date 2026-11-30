@@ -1,0 +1,42 @@
+import type { Feature, FeatureCollection, MultiPolygon } from 'geojson';
+
+export type HomeProps = {
+    id: string;
+    address: string | null;
+    municipality: string | null;
+    zip: string | null;
+    county: string;
+    year: number | null;
+    acres: number | null;
+    net_value: number | null;
+    owner_occupied: boolean | null;
+    summary: string;
+    score?: number | null;
+    distance_m?: number | null;
+    included?: boolean;
+    source?: 'suggested' | 'manual';
+};
+
+export type Home = Feature<MultiPolygon, HomeProps>;
+export type Homes = FeatureCollection<MultiPolygon, HomeProps> & { zoom_in?: boolean };
+
+export type Criteria = {
+    radius_m: number;
+    year_tolerance: number;
+    acreage_tolerance: number;
+    value_tolerance: number;
+    min_score: number;
+    max_homes: number;
+    owner_occupied_only: boolean;
+};
+
+export type Brand = { id: string; name: string };
+
+export type SharedProps = {
+    auth: { name: string; role: string; company: string | null; isSuperAdmin: boolean } | null;
+    flash: { success: string | null };
+};
+
+/** How a home is drawn on top of the plain parcel outlines. */
+export type MarkKind = 'seed' | 'suggested' | 'excluded' | 'added';
+export type Mark = { feature: Home; kind: MarkKind };
