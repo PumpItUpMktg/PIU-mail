@@ -72,6 +72,12 @@ class TargetAreaPolicy
         return $this->sameCompany($user, $area) && $this->isOffice($user) && $area->status === TargetAreaStatus::Approved;
     }
 
+    /** Create or cancel a mailing: Office / super admin, approved areas only. */
+    public function mail(User $user, TargetArea $area): bool
+    {
+        return $this->sameCompany($user, $area) && $user->role->canSendMailings() && $area->status === TargetAreaStatus::Approved;
+    }
+
     public function delete(User $user, TargetArea $area): bool
     {
         return $this->sameCompany($user, $area) && $this->isOffice($user) && $area->status === TargetAreaStatus::Draft;

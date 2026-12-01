@@ -10,6 +10,8 @@ enum TargetAreaEvent: string
     case SentBack = 'sent_back';
     case Archived = 'archived';
     case Renamed = 'renamed';
+    case MailingScheduled = 'mailing_scheduled';
+    case MailingCancelled = 'mailing_cancelled';
 
     public function label(): string
     {
@@ -20,6 +22,8 @@ enum TargetAreaEvent: string
             self::SentBack => 'Sent back',
             self::Archived => 'Archived',
             self::Renamed => 'Renamed',
+            self::MailingScheduled => 'Mailing scheduled',
+            self::MailingCancelled => 'Mailing cancelled',
         };
     }
 }
