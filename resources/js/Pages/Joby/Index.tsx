@@ -43,13 +43,14 @@ type Props = {
     postcards: PostcardRow[];
     totals: { leads: number; revenue: number };
     connected: boolean | null;
+    techUnlinked: boolean;
     lastSync: string | null;
     lastError: string | null;
 };
 
 const usd = (n: number | null) => (n == null ? '—' : `$${n.toFixed(2)}`);
 
-export default function JobyIndex({ tab, inbox, postcards, totals, connected, lastSync, lastError, all, filters, statuses, counts }: Props) {
+export default function JobyIndex({ tab, inbox, postcards, totals, connected, lastSync, lastError, all, filters, statuses, counts, techUnlinked }: Props) {
     const tabLink = (t: Props['tab'], label: string) => (
         <Link href={`/joby?tab=${t}`} preserveScroll className={`px-4 py-2 text-sm ${tab === t ? 'border-b-2 border-slate-900 font-medium' : 'text-slate-500'}`}>
             {label}
@@ -70,6 +71,9 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                     </p>
                 </div>
                 {lastError && <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-800">Last Joby sync failed: {lastError}</p>}
+                {techUnlinked && (
+                    <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">Your login isn't linked to your Joby field worker yet, so no jobs show. Ask Office to link it on the Team page.</p>
+                )}
 
                 <div className="flex border-b border-slate-200">
                     {tabLink('inbox', `Ready to target (${inbox.length})`)}

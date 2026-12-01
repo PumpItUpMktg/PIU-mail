@@ -323,3 +323,67 @@ test('piu:sync-joby --full re-reads the whole window (fills new fields on old jo
     $this->artisan('piu:sync-joby', ['--full' => true])->assertSuccessful();
     Http::assertSent(fn ($r) => str_contains($r->url(), 'updated_since='.urlencode(now()->subDays(180)->format('Y-m-d'))) || str_contains(urldecode($r->url()), 'updated_since='.now()->subDays(180)->format('Y-m-d')));
 });
+
+const MIKE = '11111111-1111-4111-8111-111111111111';
+const ANA = '22222222-2222-4222-8222-222222222222';
+
+test('techs see only the Joby jobs assigned to them (primary or helper); unlinked techs see none', function () {
+    fakeJoby([[
+        jobyLead(['id' => 'lead_mike', 'primary_field_worker_id' => MIKE, 'field_workers' => [['id' => MIKE, 'name' => 'Mike SENTINELTECHLAST', 'is_primary' => true]]]),
+        jobyLead(['id' => 'lead_both', 'primary_field_worker_id' => ANA, 'primary_field_worker_name' => 'Ana Lopez',
+            'field_workers' => [['id' => ANA, 'name' => 'Ana Lopez', 'is_primary' => true], ['id' => MIKE, 'name' => 'Mike SENTINELTECHLAST', 'is_primary' => false]]]),
+        jobyLead(['id' => 'lead_ana', 'primary_field_worker_id' => ANA, 'primary_field_worker_name' => 'Ana Lopez', 'field_workers' => [['id' => ANA, 'name' => 'Ana Lopez']]]),
+    ]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    expect(JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_both')->first()->field_workers)
+        ->toBe([['id' => ANA, 'first' => 'Ana'], ['id' => MIKE, 'first' => 'Mike']])
+        ->and(json_encode(DB::table('joby_jobs')->get()))->not->toContain('SENTINELTECHLAST')->not->toContain('Lopez');
+
+    $mike = User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => Role::Tech, 'joby_field_worker_id' => MIKE]);
+    $this->actingAs($mike)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 2)->where('techUnlinked', false)
+        ->where('all.data', fn ($rows) => collect($rows)->pluck('number')->count() === 2));
+    $this->actingAs($this->office)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 3));
+
+    $anaOnly = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_ana')->first();
+    $this->actingAs($mike)->post("/joby/{$anaOnly->id}/dismiss")->assertNotFound();
+    $this->actingAs($mike)->get("/?joby={$anaOnly->id}")->assertInertia(fn (Assert $p) => $p->where('start', null));
+
+    $unlinked = User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => Role::Tech]);
+    $this->actingAs($unlinked)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 0)->where('techUnlinked', true));
+});
+
+test('Team page: Office adds a tech linked to a Joby field worker, edits, switches the login off; techs and other companies cannot', function () {
+    fakeJoby([[jobyLead(['id' => 'lead_mike', 'primary_field_worker_id' => MIKE, 'field_workers' => [['id' => MIKE, 'name' => 'Mike Smith']]])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+
+    $this->actingAs($this->office)->get('/team')->assertInertia(fn (Assert $p) => $p->component('Team/Index')
+        ->where('workers', [['id' => MIKE, 'label' => 'Mike (11111111)']])->has('techs', 0));
+
+    $this->actingAs($this->office)->post('/team', ['name' => 'Mike', 'email' => 'Mike@Example.com', 'password' => 'long-enough-pass', 'joby_field_worker_id' => 'not-a-worker'])
+        ->assertSessionHasErrors('joby_field_worker_id');
+    $this->actingAs($this->office)->post('/team', ['name' => 'Mike', 'email' => 'Mike@Example.com', 'password' => 'long-enough-pass', 'joby_field_worker_id' => MIKE])->assertRedirect();
+    $tech = User::where('email', 'mike@example.com')->firstOrFail();
+    expect($tech->role)->toBe(Role::Tech)->and($tech->tenant_id)->toBe($this->tenant->id)->and($tech->joby_field_worker_id)->toBe(MIKE);
+
+    // the tech signs in and sees their job; can't open the Team page
+    auth()->logout();
+    $this->post('/login', ['email' => 'mike@example.com', 'password' => 'long-enough-pass'])->assertRedirect('/');
+    $this->get('/joby')->assertInertia(fn (Assert $p) => $p->has('inbox', 1)->where('auth.isTech', true)->where('auth.canManageTeam', false));
+    $this->get('/team')->assertForbidden();
+    $this->post('/team', ['name' => 'X', 'email' => 'x@example.com', 'password' => 'long-enough-pass'])->assertForbidden();
+
+    // Office switches the login off: signed out on the next request, can't sign back in
+    $this->actingAs($this->office)->patch("/team/{$tech->id}", ['active' => false])->assertRedirect();
+    expect($tech->fresh()->isActive())->toBeFalse();
+    $this->actingAs($tech->fresh())->get('/joby')->assertRedirect('/login');
+    auth()->logout();
+    $this->post('/login', ['email' => 'mike@example.com', 'password' => 'long-enough-pass'])->assertSessionHasErrors('email');
+
+    $this->actingAs($this->office)->patch("/team/{$tech->id}", ['active' => true, 'password' => 'another-long-pass'])->assertRedirect();
+    $this->post('/login', ['email' => 'mike@example.com', 'password' => 'another-long-pass'])->assertRedirect('/');
+
+    // only techs of your own company; never an Office login
+    $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id, 'role' => Role::Office]);
+    $this->actingAs($outsider)->patch("/team/{$tech->id}", ['active' => false])->assertNotFound();
+    $this->actingAs($this->office)->patch("/team/{$this->office->id}", ['active' => false])->assertNotFound();
+});
