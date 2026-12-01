@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PostcardSize;
 use App\Models\Concerns\BelongsToTenant;
+use App\Postcards\StarterDesign;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -16,17 +17,42 @@ class PostcardDesign extends Model
     protected $guarded = ['id'];
 
     /** @var array<string, mixed> */
-    protected $attributes = ['active' => true];
+    protected $attributes = ['active' => true, 'kind' => 'artwork'];
 
     protected function casts(): array
     {
-        return ['size' => PostcardSize::class, 'active' => 'boolean'];
+        return ['size' => PostcardSize::class, 'active' => 'boolean', 'starter' => 'array'];
     }
 
     /** @return BelongsTo<Brand, $this> */
     public function brand(): BelongsTo
     {
         return $this->belongsTo(Brand::class);
+    }
+
+    public function isStarter(): bool
+    {
+        return $this->kind === 'starter';
+    }
+
+    /** What Lob gets for one side: the built-in layout's HTML, or the template ID / URL. */
+    public function artwork(string $side, bool $preview = false): string
+    {
+        if ($this->isStarter()) {
+            $brand = Brand::withoutGlobalScopes()->findOrFail($this->brand_id);
+
+            return StarterDesign::html($side, $this->size, (array) $this->starter, $brand, $preview);
+        }
+
+        return (string) ($side === 'front' ? $this->front : $this->back);
+    }
+
+    /** Lob merge variables for one home (the starter layout's {street}). */
+    public function mergeVariables(?string $siteAddress): array
+    {
+        $uses = $this->isStarter() && str_contains(json_encode($this->starter) ?: '', '{street}');
+
+        return $uses ? ['street' => StarterDesign::streetName($siteAddress)] : [];
     }
 
     /** A Lob template ID (tmpl_...) or an https URL to a PDF/PNG/JPG. */

@@ -56,7 +56,12 @@ class CheckLob extends Command
             $this->line(sprintf('%-16s %s  %s', 'Designs', '--  ', 'none yet: add one on the Postcard designs page'));
         }
         foreach ($designs as $d) {
-            foreach (['front' => $d->front, 'back' => $d->back] as $side => $art) {
+            if ($d->isStarter()) {
+                $line('Design', true, "{$d->name} ({$d->size->value}): built-in starter layout");
+
+                continue;
+            }
+            foreach (['front' => (string) $d->front, 'back' => (string) $d->back] as $side => $art) {
                 if (! str_starts_with($art, 'tmpl_')) {
                     continue; // a URL: Lob fetches it when the postcard is made
                 }
@@ -98,9 +103,9 @@ class CheckLob extends Command
             $card = $lob->createPostcard([
                 'description' => 'PIU-mail proof: '.$design->name,
                 'to' => ['name' => 'Current Resident', 'address_line1' => '1 COURT ST', 'address_city' => 'MORRISTOWN', 'address_state' => 'NJ', 'address_zip' => '07960'],
-                'front' => $design->front, 'back' => $design->back, 'size' => $design->size->value,
+                'front' => $design->artwork('front'), 'back' => $design->artwork('back'), 'size' => $design->size->value,
                 'mail_type' => config('piu.lob.mail_type'), 'use_type' => 'marketing',
-            ], 'piu-proof-'.$design->id.'-'.now()->timestamp);
+            ] + array_filter(['merge_variables' => $design->mergeVariables('1 COURT ST')]), 'piu-proof-'.$design->id.'-'.now()->timestamp);
             $this->line(sprintf('%-16s %s  %s', 'Test proof', 'OK  ', $card['url'] ?? $card['id']));
 
             return true;
