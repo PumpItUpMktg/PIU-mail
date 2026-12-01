@@ -45,7 +45,7 @@ class TargetAreaController extends Controller
 
         return Inertia::render('Map', [
             'start' => $start ? ['feature' => $start, 'joby_job_id' => $job->id, 'brand_id' => $job->brand_id,
-                'label' => trim(($job->job_type ? $job->job_type.' · ' : '').'Joby #'.($job->lead_number ?? $job->joby_lead_id))] : null,
+                'label' => trim(($job->job_type ? $job->job_type.' · ' : '').'Joby #'.($job->lead_number ?? $job->joby_lead_id).($job->tech_first_name ? ' · tech '.$job->tech_first_name : ''))] : null,
             'brands' => $this->brands(),
             'defaults' => LookalikeCriteria::make()->toArray(),
             'canCreate' => $user->can('create', TargetArea::class),

@@ -48,6 +48,7 @@ function jobyLead(array $over = []): array
         'status' => 'Done', 'job_type' => 'Sump Pump Install', 'ad_source' => 'Google', 'job_source' => null,
         'lead_datetime' => '2026-11-20T14:00:00Z', 'created_at' => '2026-11-10T12:00:00Z', 'updated_at' => '2026-11-28T09:00:00Z',
         'status_changed_at' => '2026-11-28T09:00:00Z', 'client_id' => 'cli_1',
+        'primary_field_worker_name' => 'Mike SENTINELTECHLAST', 'field_workers' => [['name' => 'Mike SENTINELTECHLAST', 'phone' => '973-555-7777']],
     ];
 }
 
@@ -97,10 +98,10 @@ test('PRIVACY: names, phones, emails, notes and custom fields from Joby are neve
     app(JobySync::class)->sync($this->tenant->fresh());
 
     $everything = json_encode(DB::table('joby_jobs')->get()).json_encode(DB::table('tenants')->get());
-    foreach (['SENTINELFIRST', 'SENTINELLAST', '973-555-9999', '973-555-8888', 'sentinel@example.com', 'SENTINELCO', 'SENTINELNOTE', 'SENTINELINTERNAL', 'SENTINELCUSTOM'] as $secret) {
+    foreach (['SENTINELFIRST', 'SENTINELLAST', '973-555-9999', '973-555-8888', 'sentinel@example.com', 'SENTINELCO', 'SENTINELNOTE', 'SENTINELINTERNAL', 'SENTINELCUSTOM', 'SENTINELTECHLAST', '973-555-7777'] as $secret) {
         expect($everything)->not->toContain($secret);
     }
-    expect(array_keys(JobyClient::safeLead(jobyLead())))->not->toContain('first_name', 'last_name', 'phone', 'email', 'company', 'lead_notes', 'custom_fields', 'client_id');
+    expect(array_keys(JobyClient::safeLead(jobyLead())))->not->toContain('first_name', 'last_name', 'phone', 'email', 'company', 'lead_notes', 'custom_fields', 'client_id', 'primary_field_worker_name', 'field_workers');
 });
 
 test('sync: pages through changed leads, keeps a Done NJ job matched to our home, brand by default, then resumes from the high-water mark', function () {
@@ -273,4 +274,52 @@ test('the state may come as NJ, N.J. or New Jersey', function () {
         ->and(JobySync::state(' new jersey '))->toBe('NJ')
         ->and(JobySync::state('PA'))->toBe('PA')
         ->and(JobySync::state(null))->toBeNull();
+});
+
+test('All jobs tab: every synced job, searchable and filterable by status; hidden jobs can be brought back', function () {
+    fakeJoby([[
+        jobyLead(['id' => 'lead_done']),
+        jobyLead(['id' => 'lead_est', 'lead_number' => '2002', 'status' => 'Estimate', 'address' => '7 Oak Rd', 'city' => 'Morristown', 'postal_code' => '07960']),
+        jobyLead(['id' => 'lead_pa', 'lead_number' => '3003', 'state' => 'PA', 'address' => '1 Penn St', 'postal_code' => '19104']),
+    ]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $done = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_done')->first();
+    $this->actingAs($this->office)->post("/joby/{$done->id}/dismiss");
+
+    $this->actingAs($this->office)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p
+        ->where('tab', 'all')->where('counts.all', 3)->has('all.data', 3)->where('statuses', ['Done', 'Estimate']));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=oak')->assertInertia(fn (Assert $p) => $p
+        ->has('all.data', 1)->where('all.data.0.number', '2002')->where('all.data.0.can_target', false));
+    $this->actingAs($this->office)->get('/joby?tab=all&status=Done')->assertInertia(fn (Assert $p) => $p->has('all.data', 2));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=3003')->assertInertia(fn (Assert $p) => $p->where('all.data.0.nj', false)->where('all.data.0.can_target', false));
+
+    $this->actingAs($this->office)->post("/joby/{$done->id}/unhide")->assertRedirect();
+    $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->where('inbox.0.id', $done->id));
+
+    $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id, 'role' => Role::Office]);
+    $this->actingAs($outsider)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 0)->has('all.data', 0));
+    $this->actingAs($outsider)->post("/joby/{$done->id}/unhide")->assertNotFound();
+});
+
+test('the field tech FIRST name only is kept (owner-approved exception) and shown on every tab and the map label', function () {
+    fakeJoby([[jobyLead(['id' => 'lead_a']), jobyLead(['id' => 'lead_b', 'status' => 'Created', 'primary_field_worker_name' => null])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $a = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_a')->first();
+
+    expect($a->tech_first_name)->toBe('Mike')
+        ->and(JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_b')->value('tech_first_name'))->toBeNull()
+        ->and(json_encode(DB::table('joby_jobs')->get()))->not->toContain('SENTINELTECHLAST')
+        ->and(JobyClient::firstName("  O'Brien-Smith Jr. "))->toBe("O'Brien-Smith")
+        ->and(JobyClient::firstName(''))->toBeNull();
+
+    $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->where('inbox.0.tech', 'Mike'));
+    $this->actingAs($this->office)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('all.data', fn ($rows) => collect($rows)->pluck('tech')->sort()->values()->all() === [null, 'Mike']));
+    $this->actingAs($this->office)->get("/?joby={$a->id}")->assertInertia(fn (Assert $p) => $p->where('start.label', fn ($l) => str_contains($l, 'tech Mike')));
+});
+
+test('piu:sync-joby --full re-reads the whole window (fills new fields on old jobs)', function () {
+    fakeJoby([[jobyLead(['id' => 'lead_a'])]]);
+    $this->tenant->forceFill(['joby_synced_until' => now()->subHour()])->save();
+    $this->artisan('piu:sync-joby', ['--full' => true])->assertSuccessful();
+    Http::assertSent(fn ($r) => str_contains($r->url(), 'updated_since='.urlencode(now()->subDays(180)->format('Y-m-d'))) || str_contains(urldecode($r->url()), 'updated_since='.now()->subDays(180)->format('Y-m-d')));
 });

@@ -35,7 +35,7 @@ final class JobySync
     public function __construct(private readonly SeedResolver $resolver) {}
 
     /** @return array{seen: int, new: int, done: int, attributed: int} */
-    public function sync(Tenant $tenant, ?JobyClient $client = null): array
+    public function sync(Tenant $tenant, ?JobyClient $client = null, bool $full = false): array
     {
         $key = $tenant->jobyKey();
         if ($key === null) {
@@ -43,7 +43,7 @@ final class JobySync
         }
         $client ??= new JobyClient($key);
         $days = (int) config('piu.joby.attribution_days', 180);
-        $since = $tenant->joby_synced_until
+        $since = $tenant->joby_synced_until && ! $full
             ? CarbonImmutable::parse($tenant->joby_synced_until)->subMinutes(self::OVERLAP_MINUTES)
             : CarbonImmutable::now()->subDays($days);
 
@@ -97,6 +97,7 @@ final class JobySync
             'lead_number' => $lead['lead_number'] ?? null,
             'status' => $lead['status'] ?? null,
             'job_type' => $lead['job_type'] ?? null,
+            'tech_first_name' => $lead['tech_first_name'] ?? null,
             'ad_source' => $lead['ad_source'] ?? null,
             'job_source' => $lead['job_source'] ?? null,
             'address' => $lead['address'] ?? null,

@@ -1,12 +1,14 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
 
-type InboxRow = { id: string; number: string; address: string; job_type: string | null; brand: string | null; done_at: string | null; matched: boolean };
+type InboxRow = { id: string; number: string; address: string; job_type: string | null; tech: string | null; brand: string | null; done_at: string | null; matched: boolean };
 type PostcardRow = {
     id: string;
     number: string;
     address: string;
     job_type: string | null;
+    tech: string | null;
     status: string | null;
     created_at: string | null;
     mailing: { id: string; name: string } | null;
@@ -14,8 +16,29 @@ type PostcardRow = {
     invoiced: number | null;
     revenue: number | null;
 };
+type AllRow = {
+    id: string;
+    number: string;
+    address: string;
+    status: string | null;
+    job_type: string | null;
+    tech: string | null;
+    brand: string | null;
+    updated: string | null;
+    nj: boolean;
+    matched: boolean;
+    target_area_id: string | null;
+    hidden: boolean;
+    mailing: { id: string; name: string } | null;
+    can_target: boolean;
+};
+type Paginated<T> = { data: T[]; links: { url: string | null; label: string; active: boolean }[]; total: number };
 type Props = {
-    tab: 'inbox' | 'postcards';
+    tab: 'inbox' | 'postcards' | 'all';
+    all: Paginated<AllRow> | null;
+    filters: { q: string; status: string };
+    statuses: string[];
+    counts: { all: number };
     inbox: InboxRow[];
     postcards: PostcardRow[];
     totals: { leads: number; revenue: number };
@@ -26,7 +49,7 @@ type Props = {
 
 const usd = (n: number | null) => (n == null ? '—' : `$${n.toFixed(2)}`);
 
-export default function JobyIndex({ tab, inbox, postcards, totals, connected, lastSync, lastError }: Props) {
+export default function JobyIndex({ tab, inbox, postcards, totals, connected, lastSync, lastError, all, filters, statuses, counts }: Props) {
     const tabLink = (t: Props['tab'], label: string) => (
         <Link href={`/joby?tab=${t}`} preserveScroll className={`px-4 py-2 text-sm ${tab === t ? 'border-b-2 border-slate-900 font-medium' : 'text-slate-500'}`}>
             {label}
@@ -51,9 +74,12 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                 <div className="flex border-b border-slate-200">
                     {tabLink('inbox', `Ready to target (${inbox.length})`)}
                     {tabLink('postcards', `From postcards (${totals.leads})`)}
+                    {tabLink('all', `All jobs (${counts.all})`)}
                 </div>
 
-                {tab === 'inbox' ? (
+                {tab === 'all' && all ? (
+                    <AllJobs all={all} filters={filters} statuses={statuses} />
+                ) : tab === 'inbox' ? (
                     <div className="overflow-x-auto rounded border border-slate-200 bg-white">
                         <table className="w-full text-left text-sm">
                             <thead className="bg-slate-50 text-slate-600">
@@ -82,6 +108,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         </td>
                                         <td className="hidden px-3 py-2 md:table-cell">
                                             {j.job_type}
+                                            {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
                                             {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
                                         </td>
                                         <td className="hidden px-3 py-2 sm:table-cell">{j.done_at}</td>
@@ -131,7 +158,8 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                             <td className="px-3 py-2">
                                                 {p.address}
                                                 <div className="text-xs text-slate-500">
-                                                    {p.job_type} · {p.how}
+                                                    {p.job_type}
+                                                    {p.tech ? ` · tech ${p.tech}` : ''} · {p.how}
                                                 </div>
                                             </td>
                                             <td className="hidden px-3 py-2 md:table-cell">
@@ -157,5 +185,116 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                 )}
             </main>
         </Layout>
+    );
+}
+
+function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: Props['filters']; statuses: string[] }) {
+    const [q, setQ] = useState(filters.q);
+    const search = (e: FormEvent) => {
+        e.preventDefault();
+        router.get('/joby', { tab: 'all', q, status: filters.status }, { preserveState: true });
+    };
+
+    return (
+        <section className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+                <form onSubmit={search} className="flex min-w-0 flex-1 gap-2">
+                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Address, town, ZIP, job # or service" className="min-w-0 flex-1 rounded border border-slate-300 px-3 py-2 text-sm" />
+                    <button className="rounded border border-slate-300 bg-white px-3 text-sm">Search</button>
+                </form>
+                <select
+                    value={filters.status}
+                    onChange={(e) => router.get('/joby', { tab: 'all', q: filters.q, status: e.target.value }, { preserveState: true })}
+                    className="rounded border border-slate-300 px-2 py-2 text-sm"
+                >
+                    <option value="">All statuses</option>
+                    {statuses.map((s) => (
+                        <option key={s} value={s}>
+                            {s}
+                        </option>
+                    ))}
+                </select>
+            </div>
+            <p className="text-xs text-slate-500">{all.total} jobs · names, phones and emails are never copied from Joby</p>
+            <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-slate-600">
+                        <tr>
+                            <th className="px-3 py-2">Job</th>
+                            <th className="px-3 py-2">Address</th>
+                            <th className="hidden px-3 py-2 md:table-cell">Service</th>
+                            <th className="px-3 py-2">Status</th>
+                            <th className="hidden px-3 py-2 sm:table-cell">Updated</th>
+                            <th className="px-3 py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                        {all.data.length === 0 && (
+                            <tr>
+                                <td colSpan={6} className="px-3 py-6 text-center text-slate-500">
+                                    No jobs match.
+                                </td>
+                            </tr>
+                        )}
+                        {all.data.map((j) => (
+                            <tr key={j.id} className={j.hidden ? 'text-slate-400' : ''}>
+                                <td className="px-3 py-2 font-mono text-xs">#{j.number}</td>
+                                <td className="px-3 py-2">
+                                    {j.address}
+                                    {!j.nj && <div className="text-xs text-slate-500">Outside New Jersey</div>}
+                                    {j.nj && !j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data</div>}
+                                </td>
+                                <td className="hidden px-3 py-2 md:table-cell">
+                                    {j.job_type}
+                                    {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
+                                    {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
+                                </td>
+                                <td className="px-3 py-2">
+                                    {j.status}
+                                    {j.mailing && (
+                                        <div className="text-xs">
+                                            From{' '}
+                                            <Link href={`/mailings/${j.mailing.id}`} className="font-mono underline">
+                                                {j.mailing.name}
+                                            </Link>
+                                        </div>
+                                    )}
+                                </td>
+                                <td className="hidden px-3 py-2 sm:table-cell">{j.updated}</td>
+                                <td className="space-x-3 px-3 py-2 text-right text-xs whitespace-nowrap">
+                                    {j.target_area_id ? (
+                                        <Link href={`/target-areas/${j.target_area_id}`} className="underline">
+                                            Target Area
+                                        </Link>
+                                    ) : j.can_target && !j.hidden ? (
+                                        <Link href={j.matched ? `/?joby=${j.id}` : '/'} className="rounded bg-slate-900 px-2 py-1 text-white">
+                                            Create Target Area
+                                        </Link>
+                                    ) : null}
+                                    {j.hidden && (
+                                        <button onClick={() => router.post(`/joby/${j.id}/unhide`, {}, { preserveScroll: true })} className="underline">
+                                            Unhide
+                                        </button>
+                                    )}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            {all.links.length > 3 && (
+                <nav className="flex flex-wrap gap-1 text-sm">
+                    {all.links.map((l, i) =>
+                        l.url ? (
+                            <Link key={i} href={l.url} preserveScroll className={`rounded px-2 py-1 ${l.active ? 'bg-slate-900 text-white' : 'bg-white'}`}>
+                                <span dangerouslySetInnerHTML={{ __html: l.label }} />
+                            </Link>
+                        ) : (
+                            <span key={i} className="px-2 py-1 text-slate-400" dangerouslySetInnerHTML={{ __html: l.label }} />
+                        ),
+                    )}
+                </nav>
+            )}
+        </section>
     );
 }
