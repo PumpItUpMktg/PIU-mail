@@ -35,7 +35,8 @@ class LoginController extends Controller
             ]);
         }
 
-        if (! Auth::attempt(['email' => Str::lower($data['email']), 'password' => $data['password']], (bool) ($data['remember'] ?? false))) {
+        // A deactivated login (Office switched it off) never signs in.
+        if (! Auth::attempt(['email' => Str::lower($data['email']), 'password' => $data['password'], fn ($q) => $q->whereNull('deactivated_at')], (bool) ($data['remember'] ?? false))) {
             RateLimiter::hit($key, 60);
 
             throw ValidationException::withMessages(['email' => 'That email and password don\'t match.']);

@@ -82,7 +82,30 @@ final class JobyClient
     public static function safeLead(array $lead): array
     {
         return array_intersect_key($lead, array_flip(self::LEAD_FIELDS))
-            + ['tech_first_name' => self::firstName($lead['primary_field_worker_name'] ?? null)];
+            + ['tech_first_name' => self::firstName($lead['primary_field_worker_name'] ?? null), 'field_workers' => self::fieldWorkers($lead)];
+    }
+
+    /**
+     * Every assigned field worker, primary first, as [{id, first}] (Joby's
+     * worker id + FIRST name only; nothing else from field_workers is kept).
+     *
+     * @param  array<string, mixed>  $lead
+     * @return list<array{id: string, first: ?string}>
+     */
+    public static function fieldWorkers(array $lead): array
+    {
+        $out = [];
+        foreach ((array) ($lead['field_workers'] ?? []) as $w) {
+            if (is_array($w) && filled($w['id'] ?? null)) {
+                $out[(string) $w['id']] = ['id' => mb_substr((string) $w['id'], 0, 64), 'first' => self::firstName($w['name'] ?? null)];
+            }
+        }
+        $primary = $lead['primary_field_worker_id'] ?? null;
+        if (filled($primary) && ! isset($out[(string) $primary])) {
+            $out = [(string) $primary => ['id' => mb_substr((string) $primary, 0, 64), 'first' => self::firstName($lead['primary_field_worker_name'] ?? null)]] + $out;
+        }
+
+        return array_values($out);
     }
 
     /** "Mike O'Brien" -> "Mike"; never more than the first word. */

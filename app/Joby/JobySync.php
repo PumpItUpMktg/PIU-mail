@@ -98,6 +98,7 @@ final class JobySync
             'status' => $lead['status'] ?? null,
             'job_type' => $lead['job_type'] ?? null,
             'tech_first_name' => $lead['tech_first_name'] ?? null,
+            'field_workers' => $lead['field_workers'] ?? [],
             'ad_source' => $lead['ad_source'] ?? null,
             'job_source' => $lead['job_source'] ?? null,
             'address' => $lead['address'] ?? null,
