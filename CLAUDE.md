@@ -167,7 +167,11 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
   Office, notes, delete, CSV of "Current Resident" + address). Map JSON lives
   under `/api/*` (session auth, throttled): `parcels?bbox=` (residential
   outlines, max ~2.5 km viewport, 4,000 homes), `parcels/at`, `parcels/search`,
-  `lookalikes` (preview, writes nothing). Target Areas are looked up with
+  `lookalikes` (preview, writes nothing). **Match groups** (`MatchGroups` in
+  `Map.tsx`, on the create map and an editable area's detail page): Strong 85+
+  / Good 70-84 / Weaker <70 / Won't be mailed / Added, each with All / None;
+  the detail page sends `POST /target-areas/{id}/homes` with `parcel_ids[]`
+  (changes only homes already in the area). Target Areas are looked up with
   `findOrFail` inside controllers (after the tenant is resolved), so another
   company's area is a 404.
 - **All maps are Google** (owner decision 2026-11-30; no other map provider).

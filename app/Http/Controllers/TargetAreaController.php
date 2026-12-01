@@ -225,7 +225,19 @@ class TargetAreaController extends Controller
     {
         $area = TargetArea::findOrFail($id);
         Gate::authorize('update', $area);
-        $data = $request->validate(['parcel_id' => ['required', 'string'], 'included' => ['required', 'boolean']]);
+        $data = $request->validate([
+            'parcel_id' => ['required_without:parcel_ids', 'string'],
+            'parcel_ids' => ['required_without:parcel_id', 'array', 'max:5000'],
+            'parcel_ids.*' => ['string'],
+            'included' => ['required', 'boolean'],
+        ]);
+
+        // "All / None" for a match group: only homes already in this area change.
+        if (isset($data['parcel_ids'])) {
+            TargetAreaParcel::where('target_area_id', $area->id)->whereIn('parcel_id', $data['parcel_ids'])->update(['included' => (bool) $data['included']]);
+
+            return back();
+        }
 
         $exists = TargetAreaParcel::where('target_area_id', $area->id)->where('parcel_id', $data['parcel_id'])->exists();
         if ($exists) {
