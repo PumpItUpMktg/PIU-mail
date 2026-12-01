@@ -44,6 +44,22 @@ return [
         'owner_occupied_only' => false,
     ],
 
+    // Lob (relay 04). One key: LOB_API_KEY (test_... until live). Prices are
+    // Lob's Developer-plan list prices for First Class postcards, print +
+    // postage included (help.lob.com pricing + AV pricing, checked
+    // 2026-11-30); used only for the estimate shown before a mailing.
+    'lob' => [
+        'key' => env('LOB_API_KEY'),
+        'mail_type' => 'usps_first_class',
+        'prices' => [
+            '4x6' => (float) env('LOB_PRICE_4X6', 0.909),
+            '6x9' => (float) env('LOB_PRICE_6X9', 1.03),
+            '6x11' => (float) env('LOB_PRICE_6X11', 1.29),
+        ],
+        'verification_price' => (float) env('LOB_PRICE_VERIFICATION', 0.05),
+        'free_verifications' => 300, // per month
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],

@@ -186,7 +186,7 @@ final class GoogleMaps
             }
             $out[] = $res->successful() && ($detail = $ok($res)) !== null
                 ? ['step' => $name, 'ok' => true, 'detail' => $detail]
-                : ['step' => $name, 'ok' => false, 'detail' => $this->explain($res)];
+                : ['step' => $name, 'ok' => false, 'detail' => $this->explain($res, $name)];
 
             return $res->successful() ? $res : null;
         };
@@ -228,13 +228,15 @@ final class GoogleMaps
     }
 
     /** Google's error, translated into the setting to change. */
-    private function explain(Response $res): string
+    private function explain(Response $res, string $step = ''): string
     {
         $body = $res->json();
         $reasons = collect(data_get($body, 'error.details', []))->pluck('reason')->filter()->implode(', ');
         $message = (string) data_get($body, 'error.message', '');
         $text = strtoupper($reasons.' '.$message.' '.data_get($body, 'error.status', ''));
-        $api = str_contains(strtoupper($message), 'PLACES') ? 'Places API (New)' : 'Map Tiles API';
+        // Which API the failing step uses (Google's message often doesn't say).
+        $api = in_array($step, ['Autocomplete', 'Place lookup'], true) || str_contains(strtoupper($message), 'PLACES')
+            ? 'Places API (New)' : 'Map Tiles API';
 
         $hint = match (true) {
             str_contains($text, 'REFERER') || str_contains($text, 'REFERRER') => "the key's Website restrictions don't include {$this->referer()}* (add it, and check APP_URL).",
@@ -243,6 +245,9 @@ final class GoogleMaps
             str_contains($text, 'API_KEY_INVALID') || str_contains($text, 'NOT VALID') => 'the key is wrong (check GOOGLE_MAPS_API_KEY for typos or a deleted key).',
             str_contains($text, 'BILLING') => 'billing is not enabled on the Google Cloud project.',
             $res->status() === 429 => 'a quota limit was hit (Quotas & system limits).',
+            // Google's generic "Permission denied on the service": the API is
+            // off for the project, or the key's API restrictions leave it out.
+            $res->status() === 403 => "enable \"{$api}\" in APIs & Services > Library, and tick it in the key's API restrictions (Credentials > your key). Changes can take a few minutes.",
             default => 'see Google\'s message.',
         };
 

@@ -157,10 +157,25 @@ test('check command explains Google errors as the setting to fix, never printing
     'tiles off' => [['status' => 'PERMISSION_DENIED', 'message' => 'Map Tiles API has not been used in project 123 before or it is disabled.', 'details' => [['reason' => 'SERVICE_DISABLED']]], 'enable "Map Tiles API"'],
     'places off' => [['status' => 'PERMISSION_DENIED', 'message' => 'Places API (New) has not been used in project 123 before or it is disabled.', 'details' => [['reason' => 'SERVICE_DISABLED']]], 'enable "Places API (New)"'],
     'restricted' => [['status' => 'PERMISSION_DENIED', 'message' => 'Requests to this API tile.googleapis.com method are blocked.', 'details' => [['reason' => 'API_KEY_SERVICE_BLOCKED']]], 'API restrictions don\'t allow "Map Tiles API"'],
+    'generic denial names the failing API' => [['code' => 403, 'status' => 'PERMISSION_DENIED', 'message' => 'Permission denied on the service.'], 'enable "Map Tiles API" in APIs & Services > Library, and tick it in the key\'s API restrictions'],
     'bad key test-key-123' => [['status' => 'INVALID_ARGUMENT', 'message' => 'API key not valid: test-key-123', 'details' => [['reason' => 'API_KEY_INVALID']]], 'the key is wrong'],
 ]);
 
 test('status shows the Google state', function () {
     config(['services.google_maps.key' => null]);
     $this->artisan('piu:status')->expectsOutputToContain('Google maps    NOT CONFIGURED');
+});
+
+test('a generic 403 on autocomplete only (production case) points at Places API (New)', function () {
+    Http::fake([
+        'places.googleapis.com/*' => Http::response(['error' => ['code' => 403, 'status' => 'PERMISSION_DENIED', 'message' => 'Permission denied on the service.']], 403),
+        'tile.googleapis.com/v1/createSession*' => Http::response(sessionResponse()),
+        'tile.googleapis.com/v1/2dtiles/*' => Http::response('JPEGBYTES'),
+        'tile.googleapis.com/tile/v1/viewport*' => Http::response(['copyright' => 'c']),
+    ]);
+
+    $this->artisan('piu:check-google-maps')
+        ->expectsOutputToContain('Satellite tile')
+        ->expectsOutputToContain('enable "Places API (New)" in APIs & Services > Library, and tick it in the key\'s API restrictions')
+        ->assertFailed();
 });

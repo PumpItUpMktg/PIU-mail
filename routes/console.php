@@ -10,3 +10,7 @@ Schedule::command('piu:check-nj-parcels-freshness')
 
 // Proves the scheduler is running (read by `php artisan piu:status`).
 Schedule::command('piu:scheduler-heartbeat')->everyFifteenMinutes();
+
+// Relay 04: hand mailings whose mail date has come to Lob (the Developer plan
+// can't schedule on Lob's side). Hourly, so a mailing goes out early on its mail date.
+Schedule::command('piu:dispatch-mailings')->hourly()->timezone(config('piu.timezone', 'America/New_York'));

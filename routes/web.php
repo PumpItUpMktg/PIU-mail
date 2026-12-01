@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\MailingController;
 use App\Http\Controllers\ParcelController;
+use App\Http\Controllers\PostcardDesignController;
 use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +27,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/target-areas/{id}/export', [TargetAreaController::class, 'export'])->name('target-areas.export');
     Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
         ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');
+
+    Route::get('/target-areas/{id}/mailings/estimate', [MailingController::class, 'estimate'])->name('mailings.estimate');
+    Route::post('/target-areas/{id}/mailings', [MailingController::class, 'store'])->name('mailings.store');
+    Route::get('/mailings/{id}', [MailingController::class, 'show'])->name('mailings.show');
+    Route::post('/mailings/{id}/cancel', [MailingController::class, 'cancel'])->name('mailings.cancel');
+
+    Route::get('/designs', [PostcardDesignController::class, 'index'])->name('designs.index');
+    Route::post('/designs', [PostcardDesignController::class, 'store'])->name('designs.store');
+    Route::patch('/designs/{id}', [PostcardDesignController::class, 'update'])->name('designs.update');
 
     Route::get('/suppressions', [SuppressionController::class, 'index'])->name('suppressions.index');
     Route::post('/suppressions', [SuppressionController::class, 'store'])->name('suppressions.store');

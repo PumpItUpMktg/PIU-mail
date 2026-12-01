@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Mailing\MailingPlanner;
+use App\Models\Mailing;
+use App\Models\MailingRecipient;
+use App\Models\PostcardDesign;
+use App\Models\TargetArea;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+
+class MailingController extends Controller
+{
+    /** GET /target-areas/{id}/mailings/estimate?design_id=&mail_date= : the cost before confirming. */
+    public function estimate(Request $request, MailingPlanner $planner, string $id): JsonResponse
+    {
+        [$area, $design, $date] = $this->inputs($request, $id);
+
+        return response()->json($planner->estimate($area, $design, $date));
+    }
+
+    public function store(Request $request, MailingPlanner $planner, string $id): RedirectResponse
+    {
+        [$area, $design, $date] = $this->inputs($request, $id);
+
+        try {
+            $mailing = $planner->create($request->user(), $area, $design, $date);
+        } catch (InvalidArgumentException $e) {
+            return back()->withErrors(['mailing' => $e->getMessage()]);
+        }
+
+        $when = $date->isToday() ? 'is being sent to Lob now' : 'goes to Lob on '.$date->format('M j, Y');
+
+        return redirect()->route('mailings.show', $mailing->id)->with('success', "{$mailing->name} {$when}.");
+    }
+
+    public function show(Request $request, string $id): Response
+    {
+        $mailing = Mailing::with('design:id,name', 'brand:id,name')->findOrFail($id);
+        $area = TargetArea::findOrFail($mailing->target_area_id);
+        Gate::authorize('view', $area);
+
+        $rows = DB::table('mailing_recipients as r')->join('parcels as p', 'p.id', '=', 'r.parcel_id')
+            ->where('r.mailing_id', $mailing->id)->orderBy('p.site_address')
+            ->get(['r.status', 'r.deliverability', 'r.postal_city', 'r.lob_postcard_id', 'r.expected_delivery_date', 'r.error', 'p.site_address', 'p.municipality', 'p.site_zip']);
+
+        return Inertia::render('Mailings/Show', [
+            'mailing' => [
+                'id' => $mailing->id, 'name' => $mailing->name, 'status' => $mailing->status->value, 'test_mode' => $mailing->test_mode,
+                'mail_date' => $mailing->mail_date?->format('M j, Y'), 'size' => $mailing->size?->value, 'design' => $mailing->design?->name,
+                'brand' => $mailing->brand?->name, 'estimated_cost' => $mailing->estimated_cost,
+                'area' => ['id' => $area->id, 'name' => $area->name],
+                'can_cancel' => $request->user()->can('mail', $area) && $mailing->dispatched_at === null && $mailing->status->value === 'scheduled',
+            ],
+            'counts' => $rows->countBy('status'),
+            'rows' => $rows,
+        ]);
+    }
+
+    public function cancel(Request $request, MailingPlanner $planner, string $id): RedirectResponse
+    {
+        $mailing = Mailing::findOrFail($id);
+        try {
+            $planner->cancel($request->user(), $mailing);
+        } catch (InvalidArgumentException $e) {
+            return back()->withErrors(['mailing' => $e->getMessage()]);
+        }
+
+        return back()->with('success', "Cancelled {$mailing->name}. Its homes can be mailed again.");
+    }
+
+    /** @return array{0: TargetArea, 1: PostcardDesign, 2: CarbonImmutable} */
+    private function inputs(Request $request, string $areaId): array
+    {
+        $area = TargetArea::with('brand:id,name')->findOrFail($areaId);
+        Gate::authorize('mail', $area);
+        $data = $request->validate(['design_id' => ['required', 'string'], 'mail_date' => ['required', 'date_format:Y-m-d']]);
+        $design = PostcardDesign::findOrFail($data['design_id']);
+
+        return [$area, $design, CarbonImmutable::parse($data['mail_date'], config('piu.timezone'))->startOfDay()];
+    }
+
+    /** Mailings of one area for its detail page. */
+    public static function forArea(TargetArea $area): array
+    {
+        $counts = MailingRecipient::query()->whereIn('mailing_id', Mailing::withoutGlobalScopes()->where('target_area_id', $area->id)->pluck('id'))
+            ->selectRaw('mailing_id, status, count(*) AS n')->groupBy('mailing_id', 'status')->get()->groupBy('mailing_id');
+
+        return Mailing::withoutGlobalScopes()->where('target_area_id', $area->id)->orderByDesc('sequence')->get()
+            ->map(fn (Mailing $m) => [
+                'id' => $m->id, 'name' => $m->name, 'status' => $m->status->value, 'test_mode' => $m->test_mode,
+                'mail_date' => $m->mail_date?->format('M j, Y'), 'size' => $m->size?->value,
+                'counts' => ($counts[$m->id] ?? collect())->pluck('n', 'status'),
+            ])->values()->all();
+    }
+}
