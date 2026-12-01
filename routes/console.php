@@ -14,3 +14,6 @@ Schedule::command('piu:scheduler-heartbeat')->everyFifteenMinutes();
 // Relay 04: hand mailings whose mail date has come to Lob (the Developer plan
 // can't schedule on Lob's side). Hourly, so a mailing goes out early on its mail date.
 Schedule::command('piu:dispatch-mailings')->hourly()->timezone(config('piu.timezone', 'America/New_York'));
+
+// Relay 05: pull changed Joby jobs (seeds + postcard attribution).
+Schedule::command('piu:sync-joby')->everyTenMinutes()->withoutOverlapping(30);

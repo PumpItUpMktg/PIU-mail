@@ -1,0 +1,204 @@
+<?php
+
+namespace App\Joby;
+
+use App\Models\JobyJob;
+use App\Models\MailingRecipient;
+use App\Models\Parcel;
+use App\Models\Suppression;
+use App\Models\Tenant;
+use App\TargetAreas\SeedResolver;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+
+/**
+ * Pulls one company's Joby leads that changed since the last run and:
+ *
+ *  - keeps them as JobyJob rows (no names / phones / emails: JobyClient drops them);
+ *  - matches New Jersey jobs to our parcel (the "Joby jobs" inbox seeds);
+ *  - attributes NEW leads to a postcard: the address matches a home the company
+ *    mailed (any brand) within attribution_days before the lead was created,
+ *    or the lead's ad/job source says "postcard";
+ *  - keeps the invoiced / paid money of attributed jobs up to date.
+ *
+ * The first run looks back attribution_days; later runs start from the newest
+ * Joby updated_at seen (minus 10 minutes of overlap; upserts make that safe).
+ */
+final class JobySync
+{
+    private const OVERLAP_MINUTES = 10;
+
+    /** Attributed jobs whose money is re-checked per run (oldest check first). */
+    private const REVENUE_REFRESH_LIMIT = 100;
+
+    public function __construct(private readonly SeedResolver $resolver) {}
+
+    /** @return array{seen: int, new: int, done: int, attributed: int} */
+    public function sync(Tenant $tenant, ?JobyClient $client = null): array
+    {
+        $key = $tenant->jobyKey();
+        if ($key === null) {
+            throw new \RuntimeException("{$tenant->name} has no Joby key.");
+        }
+        $client ??= new JobyClient($key);
+        $days = (int) config('piu.joby.attribution_days', 180);
+        $since = $tenant->joby_synced_until
+            ? CarbonImmutable::parse($tenant->joby_synced_until)->subMinutes(self::OVERLAP_MINUTES)
+            : CarbonImmutable::now()->subDays($days);
+
+        $stats = ['seen' => 0, 'new' => 0, 'done' => 0, 'attributed' => 0];
+        $highWater = $tenant->joby_synced_until ? CarbonImmutable::parse($tenant->joby_synced_until) : null;
+
+        try {
+            foreach ($client->leadsUpdatedSince($since) as $lead) {
+                $stats['seen']++;
+                $job = $this->upsert($tenant, $lead, $stats);
+                if ($job->wasRecentlyCreated || $job->attributed_at === null) {
+                    if ($this->attribute($job, $days)) {
+                        $stats['attributed']++;
+                    }
+                }
+                if ($job->attribution !== null) {
+                    $this->refreshMoney($job, $client);
+                }
+                $updated = $job->joby_updated_at ? CarbonImmutable::parse($job->joby_updated_at) : null;
+                if ($updated && (! $highWater || $updated->gt($highWater))) {
+                    $highWater = $updated;
+                }
+            }
+
+            JobyJob::withoutGlobalScopes()->where('tenant_id', $tenant->id)->whereNotNull('attribution')
+                ->where('updated_at', '<', now()->subDay())->orderBy('updated_at')->limit(self::REVENUE_REFRESH_LIMIT)
+                ->get()->each(fn (JobyJob $j) => $this->refreshMoney($j, $client));
+
+            $tenant->forceFill(['joby_synced_until' => $highWater ?? now(), 'joby_last_sync_at' => now(), 'joby_last_error' => null])->save();
+        } catch (Throwable $e) {
+            // Keep what was saved; the next run starts from the old high-water mark.
+            $tenant->forceFill(['joby_last_sync_at' => now(), 'joby_last_error' => mb_substr($e->getMessage(), 0, 500)])->save();
+
+            throw $e;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * @param  array<string, mixed>  $lead  already reduced to JobyClient::LEAD_FIELDS
+     * @param  array<string, int>  $stats
+     */
+    private function upsert(Tenant $tenant, array $lead, array &$stats): JobyJob
+    {
+        $job = JobyJob::withoutGlobalScopes()->firstOrNew(['tenant_id' => $tenant->id, 'joby_lead_id' => (string) $lead['id']]);
+        $addressChanged = $job->address !== ($lead['address'] ?? null) || $job->postal_code !== ($lead['postal_code'] ?? null);
+        $isDone = ($lead['status'] ?? null) === config('piu.joby.done_status');
+
+        $job->fill([
+            'lead_number' => $lead['lead_number'] ?? null,
+            'status' => $lead['status'] ?? null,
+            'job_type' => $lead['job_type'] ?? null,
+            'ad_source' => $lead['ad_source'] ?? null,
+            'job_source' => $lead['job_source'] ?? null,
+            'address' => $lead['address'] ?? null,
+            'unit' => $lead['unit'] ?? null,
+            'city' => $lead['city'] ?? null,
+            'state' => isset($lead['state']) ? strtoupper(trim((string) $lead['state'])) : null,
+            'postal_code' => isset($lead['postal_code']) ? substr(trim((string) $lead['postal_code']), 0, 10) : null,
+            'lead_at' => self::time($lead['lead_datetime'] ?? null),
+            'joby_created_at' => self::time($lead['created_at'] ?? null),
+            'joby_updated_at' => self::time($lead['updated_at'] ?? null),
+            'status_changed_at' => self::time($lead['status_changed_at'] ?? null),
+        ]);
+        $job->address_key = Suppression::keyFor($job->address, $job->postal_code);
+        $job->brand_id = $this->brandFor($tenant, $job->job_type);
+
+        if ($addressChanged || $job->parcel_id === null) {
+            $job->parcel_id = $this->parcelFor($job);
+        }
+        if ($isDone && $job->done_at === null) {
+            $job->done_at = $job->status_changed_at ?? now();
+            $stats['done']++;
+        }
+        if (! $job->exists) {
+            $stats['new']++;
+        }
+        $job->save();
+
+        return $job;
+    }
+
+    /** Owner decision 2026-12-01: every service type goes to the default brand unless mapped. */
+    private function brandFor(Tenant $tenant, ?string $jobType): ?string
+    {
+        $map = (array) ($tenant->joby_brand_map ?? []);
+
+        return ($jobType !== null ? ($map[$jobType] ?? null) : null) ?: $tenant->joby_default_brand_id;
+    }
+
+    private function parcelFor(JobyJob $job): ?string
+    {
+        if ($job->state !== 'NJ' || blank($job->address) || blank($job->postal_code)) {
+            return null;
+        }
+
+        return $this->resolver->searchAddress((string) $job->address, zip: substr((string) $job->postal_code, 0, 5), limit: 1)->first()?->id;
+    }
+
+    /** A new lead from a home we mailed (or that says "postcard") is attributed to that mailing. */
+    private function attribute(JobyJob $job, int $days): bool
+    {
+        if ($job->joby_created_at === null) {
+            return false;
+        }
+        $created = CarbonImmutable::parse($job->joby_created_at);
+
+        $match = null;
+        if ($job->parcel_id !== null || $job->address_key !== null) {
+            $parcelIds = $job->parcel_id ? [$job->parcel_id] : [];
+            if ($job->address_key) {
+                [$street, $zip] = explode('|', $job->address_key) + [null, null];
+                $parcelIds = array_merge($parcelIds, Parcel::query()->where('site_zip', $zip)
+                    ->where('site_address', 'like', explode(' ', (string) $street)[0].' %')->get(['id', 'site_address', 'site_zip'])
+                    ->filter(fn (Parcel $p) => Suppression::keyFor($p->site_address, $p->site_zip) === $job->address_key)
+                    ->pluck('id')->all());
+            }
+            if ($parcelIds !== []) {
+                $match = DB::table('mailing_recipients')
+                    ->where('tenant_id', $job->tenant_id)
+                    ->whereIn('parcel_id', array_unique($parcelIds))
+                    ->where('status', MailingRecipient::SUBMITTED)
+                    ->whereBetween('mail_date', [$created->subDays($days)->toDateString(), $created->toDateString()])
+                    ->orderByDesc('mail_date')
+                    ->first(['mailing_id']);
+            }
+        }
+
+        $saysPostcard = (bool) preg_match('/post\s*card|direct\s*mail|mailer/i', (string) $job->ad_source.' '.(string) $job->job_source);
+        if ($match === null && ! $saysPostcard) {
+            return false;
+        }
+
+        $job->forceFill([
+            'mailing_id' => $match?->mailing_id,
+            'attribution' => $match ? 'address' : 'ad_source',
+            'attributed_at' => now(),
+        ])->save();
+
+        return true;
+    }
+
+    private function refreshMoney(JobyJob $job, JobyClient $client): void
+    {
+        $money = $client->invoiceTotals($job->joby_lead_id);
+        $job->forceFill(['invoiced' => $money['invoiced'], 'revenue' => $money['paid'], 'updated_at' => now()])->save();
+    }
+
+    private static function time(mixed $value): ?CarbonImmutable
+    {
+        try {
+            return is_string($value) && $value !== '' ? CarbonImmutable::parse($value) : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+}

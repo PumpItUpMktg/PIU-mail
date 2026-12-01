@@ -6,6 +6,7 @@ use App\Enums\CountyStatus;
 use App\Http\Controllers\LobWebhookController;
 use App\Maps\GoogleMaps;
 use App\Models\County;
+use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -72,6 +73,15 @@ class Status extends Command
             default => (str_starts_with((string) config('piu.lob.key'), 'live_') ? 'LIVE' : 'TEST mode')
                 .((string) config('piu.lob.webhook_secret') === '' ? ', tracking webhooks not set up' : ', last tracking event '.($lobEvent ? CarbonImmutable::parse($lobEvent)->diffForHumans() : 'none yet')),
         });
+
+        foreach (Tenant::query()->whereNotNull('joby_last_sync_at')->orWhereNotNull('joby_api_key')->get() as $t) {
+            $this->line(sprintf('Joby           %s: %s', $t->name, match (true) {
+                $t->joby_last_error !== null => 'FAILING: '.$t->joby_last_error,
+                $t->joby_last_sync_at === null => 'not synced yet',
+                default => 'last sync '.$t->joby_last_sync_at->diffForHumans(),
+            }));
+            $problems += $t->joby_last_error !== null ? 1 : 0;
+        }
 
         $fresh = Cache::get(self::FRESHNESS_KEY);
         $this->line('Freshness      '.($fresh ? 'last checked '.CarbonImmutable::parse($fresh)->diffForHumans() : 'not run yet (weekly, Mondays 04:17)'));
