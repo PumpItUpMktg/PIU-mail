@@ -2,19 +2,68 @@
 
 namespace App\Filament\Resources\Tenants\Schemas;
 
+use App\Models\Brand;
+use App\Models\Tenant;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
 class TenantForm
 {
     public static function configure(Schema $schema): Schema
     {
+        $brands = fn (?Tenant $record) => $record
+            ? Brand::withoutGlobalScopes()->where('tenant_id', $record->id)->orderBy('name')->pluck('name', 'id')->all()
+            : [];
+
         return $schema
             ->components([
                 TextInput::make('name')
                     ->required(),
                 TextInput::make('slug')
                     ->required(),
+                Section::make('Joby')
+                    ->description('Read-only Joby API key (leads, invoices, settings). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->schema([
+                        TextInput::make('joby_api_key')
+                            ->label('Joby API key')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->joby_api_key) ? '•••••••• saved' : 'joby_live_…')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                        Select::make('joby_default_brand_id')
+                            ->label('Brand for Joby jobs')
+                            ->helperText('Every service type goes to this brand unless a rule below says otherwise.')
+                            ->options($brands)
+                            ->visible(fn (?Tenant $record) => $record !== null),
+                        Repeater::make('joby_brand_rules')
+                            ->label('Service type → brand (optional)')
+                            ->schema([
+                                TextInput::make('job_type')->label('Joby service type (exact)')->required(),
+                                Select::make('brand_id')->label('Brand')->options($brands)->required(),
+                            ])
+                            ->columns(2)
+                            ->default([])
+                            ->afterStateHydrated(fn (Repeater $component, ?Tenant $record) => $component->state(
+                                collect((array) ($record?->joby_brand_map ?? []))->map(fn ($brand, $type) => ['job_type' => $type, 'brand_id' => $brand])->values()->all()
+                            ))
+                            ->dehydrated(false)
+                            ->saveRelationshipsUsing(fn (Tenant $record, ?array $state) => $record->forceFill([
+                                'joby_brand_map' => collect($state ?? [])->filter(fn ($r) => filled($r['job_type'] ?? null) && filled($r['brand_id'] ?? null))
+                                    ->mapWithKeys(fn ($r) => [trim($r['job_type']) => $r['brand_id']])->all(),
+                            ])->save())
+                            ->visible(fn (?Tenant $record) => $record !== null),
+                        Placeholder::make('joby_status')
+                            ->label('Last sync')
+                            ->content(fn (?Tenant $record) => $record?->joby_last_error
+                                ? 'FAILING: '.$record->joby_last_error
+                                : ($record?->joby_last_sync_at?->diffForHumans() ?? 'not yet'))
+                            ->visible(fn (?Tenant $record) => $record !== null),
+                    ]),
             ]);
     }
 }

@@ -19,6 +19,9 @@ class TenantSeeder extends Seeder
             foreach (['Sump Pump Gurus', 'Trusted Mold Testing', 'ClearScale Water'] as $name) {
                 Brand::firstOrCreate(['tenant_id' => $tenant->id, 'slug' => Str::slug($name)], ['name' => $name]);
             }
+            // Owner decision 2026-12-01: all Joby service types go to Sump Pump Gurus for now.
+            $tenant->joby_default_brand_id ??= Brand::query()->where('tenant_id', $tenant->id)->where('slug', 'sump-pump-gurus')->value('id');
+            $tenant->save();
         });
     }
 }
