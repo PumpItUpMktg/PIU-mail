@@ -4,7 +4,7 @@ import Layout from '../../components/Layout';
 import ParcelMap from '../../components/ParcelMap';
 import { money } from '../../lib/http';
 import type { Basemaps, Criteria, Home, Homes, Mark } from '../../lib/types';
-import { isBlocked, Legend } from '../Map';
+import { isBlocked, Legend, MatchGroups } from '../Map';
 import MailingPanel, { type DesignOption, type MailingRow } from '../../components/MailingPanel';
 
 type Area = {
@@ -71,6 +71,11 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
     const toggle = (home: Home) => {
         if (!can.update) return;
         router.post(`/target-areas/${area.id}/homes`, { parcel_id: home.properties.id, included: home.properties.included === false }, { preserveScroll: true, preserveState: true });
+    };
+
+    const setMany = (ids: string[], include: boolean) => {
+        if (!can.update || ids.length === 0) return;
+        router.post(`/target-areas/${area.id}/homes`, { parcel_ids: ids, included: include }, { preserveScroll: true, preserveState: true });
     };
 
     const act = (action: string, data: Record<string, string> = {}) =>
@@ -162,6 +167,7 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                     <div className="space-y-2">
                         <ParcelMap basemaps={basemaps} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
                         <Legend />
+                        {can.update && <MatchGroups homes={homes.features.map((h) => ({ home: h, selected: h.properties.included !== false }))} onSet={setMany} />}
                     </div>
 
                     <div className="space-y-4">

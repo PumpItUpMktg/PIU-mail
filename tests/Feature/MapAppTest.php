@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\CurrentTenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -166,4 +167,20 @@ test('CSV export lists included homes as Current Resident + address only', funct
     expect($lines[0])->toBe('addressee,address,municipality,zip,county,score,source,status,status_detail')
         ->and($lines)->toHaveCount(2)
         ->and($lines[1])->toStartWith('"Current Resident",')->toEndWith(',eligible,');
+});
+
+test('select all / none for a match group sets many homes at once; only homes in the area; other companies 404', function () {
+    $area = createArea($this->tech);
+    $ids = TargetAreaParcel::where('target_area_id', $area->id)->pluck('parcel_id')->all();
+    $stranger = (object) ['id' => (string) Str::ulid()]; // not in the area
+
+    $this->actingAs($this->tech)->post("/target-areas/{$area->id}/homes", ['parcel_ids' => [...$ids, $stranger->id], 'included' => false])->assertRedirect();
+    expect(TargetAreaParcel::where('target_area_id', $area->id)->where('included', true)->count())->toBe(0)
+        ->and(TargetAreaParcel::where('target_area_id', $area->id)->count())->toBe(count($ids)); // nothing added
+
+    $this->actingAs($this->tech)->post("/target-areas/{$area->id}/homes", ['parcel_ids' => $ids, 'included' => true])->assertRedirect();
+    expect(TargetAreaParcel::where('target_area_id', $area->id)->where('included', true)->count())->toBe(count($ids));
+
+    $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id]);
+    $this->actingAs($outsider)->post("/target-areas/{$area->id}/homes", ['parcel_ids' => $ids, 'included' => false])->assertNotFound();
 });

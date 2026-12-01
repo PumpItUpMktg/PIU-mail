@@ -244,6 +244,22 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
                                             They stay in the area but won't be mailed.
                                         </p>
                                     )}
+                                    <MatchGroups
+                                        homes={[...suggested.map((h) => ({ home: h, selected: !excluded.has(h.properties.id) })), ...[...added.values()].map((h) => ({ home: h, selected: true, added: true }))]}
+                                        onSet={(ids, on) => {
+                                            setExcluded((s) => {
+                                                const n = new Set(s);
+                                                ids.forEach((id) => (on ? n.delete(id) : n.add(id)));
+                                                return n;
+                                            });
+                                            if (!on)
+                                                setAdded((m) => {
+                                                    const n = new Map(m);
+                                                    ids.forEach((id) => n.delete(id));
+                                                    return n;
+                                                });
+                                        }}
+                                    />
                                     <Legend />
                                     <p className="text-xs text-slate-500">Click a coloured home to remove it (click again to restore). Click any other home to add it.</p>
 
@@ -485,10 +501,61 @@ export function Legend() {
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">
             {item('#dc2626', 'Job home')}
             {item('#16a34a', 'Strong match')}
+            {item('#84cc16', 'Good match')}
             {item('#f59e0b', 'Weaker match')}
             {item('#2563eb', 'Added')}
             {item('#7c3aed', "Won't be mailed")}
             {item('#cbd5e1', 'Removed', true)}
+        </div>
+    );
+}
+
+/** Match strength groups, by score (the map colours: amber 50 -> lime 75 -> green 95). */
+export const MATCH_GROUPS = [
+    { key: 'strong', label: 'Strong match', hint: '85+', color: '#16a34a' },
+    { key: 'good', label: 'Good match', hint: '70-84', color: '#84cc16' },
+    { key: 'weaker', label: 'Weaker match', hint: 'under 70', color: '#f59e0b' },
+    { key: 'blocked', label: "Won't be mailed", hint: 'do-not-mail / mailed recently', color: '#7c3aed' },
+    { key: 'added', label: 'Added by hand', hint: '', color: '#2563eb' },
+] as const;
+type GroupKey = (typeof MATCH_GROUPS)[number]['key'];
+
+export function matchGroup(h: Home, added = false): GroupKey {
+    if (isBlocked(h)) return 'blocked';
+    if (added || h.properties.source === 'manual') return 'added';
+    const s = h.properties.score ?? 0;
+    return s >= 85 ? 'strong' : s >= 70 ? 'good' : 'weaker';
+}
+
+/** "All / None" per match group, so whole groups can be kept or dropped at once. */
+export function MatchGroups({ homes, onSet, disabled = false }: { homes: { home: Home; selected: boolean; added?: boolean }[]; onSet: (ids: string[], include: boolean) => void; disabled?: boolean }) {
+    const groups = MATCH_GROUPS.map((g) => {
+        const rows = homes.filter((r) => matchGroup(r.home, r.added) === g.key);
+        return { ...g, rows, selected: rows.filter((r) => r.selected).length };
+    }).filter((g) => g.rows.length > 0);
+    if (groups.length === 0) return null;
+    const ids = (rows: { home: Home }[]) => rows.map((r) => r.home.properties.id);
+    const btn = 'rounded border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-50 disabled:opacity-40';
+
+    return (
+        <div className="divide-y divide-slate-100 rounded border border-slate-200 bg-white text-sm">
+            {groups.map((g) => (
+                <div key={g.key} className="flex items-center gap-2 px-2 py-1.5">
+                    <span className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ background: g.color }} />
+                    <div className="min-w-0 flex-1">
+                        <div className="text-slate-900">{g.label}</div>
+                        <div className="text-xs text-slate-500">
+                            {g.selected} of {g.rows.length} selected{g.hint && ` · ${g.hint}`}
+                        </div>
+                    </div>
+                    <button type="button" className={btn} disabled={disabled || g.selected === g.rows.length} onClick={() => onSet(ids(g.rows.filter((r) => !r.selected)), true)}>
+                        All
+                    </button>
+                    <button type="button" className={btn} disabled={disabled || g.selected === 0} onClick={() => onSet(ids(g.rows.filter((r) => r.selected)), false)}>
+                        None
+                    </button>
+                </div>
+            ))}
         </div>
     );
 }
