@@ -11,7 +11,7 @@ It Up Marketing (brand Sump Pump Gurus first). v1 is **New Jersey only**, on
 free state parcel data.
 
 Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-closeout.md`) · 02 map + Target Areas ·
-03 suppression + approval · 04 Lob sending (part 1 built) · 05 Joby connector + attribution.
+03 suppression + approval · 04 Lob sending + tracking · 05 Joby connector + attribution.
 
 ## Owner's working rule (2026-11-30)
 
@@ -247,8 +247,18 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
 - `php artisan piu:check-lob [--proof=DESIGN_ID]`: key + mode, an address
   check, every design's Lob templates; `--proof` renders a test-mode postcard
   and prints Lob's preview link (refused with a live key).
-- Not yet (relay 04 part 2): delivery tracking via Lob webhooks
-  (`LOB_WEBHOOK_SECRET`), returned mail, cancelling inside Lob's window.
+- **Tracking (part 2):** `POST /webhooks/lob` (no login, CSRF-exempt,
+  throttled). Lob signs it: `Lob-Signature` = hex HMAC-SHA256 of
+  `"{Lob-Signature-Timestamp}.{raw body}"` with `LOB_WEBHOOK_SECRET`; refused
+  if unsigned, wrong, or > 5 min old; 503 when the secret isn't set.
+  `App\Lob\LobTracking` applies each Lob event once (`lob_events.event_id`
+  unique) to the recipient with that `lob_postcard_id`: `tracking_status` moves
+  forward only through mailed → in_transit → in_local_area →
+  processed_for_delivery → re-routed; `returned_to_sender` always wins and
+  **adds the home to the company's do-not-mail list for 365 days** (reason
+  returned mail, source `lob`). Mailing page shows tracking counts + per home;
+  `piu:check-lob` / `piu:status` show the webhook URL and the last event.
+- Not built: cancelling a postcard inside Lob's own cancellation window.
 
 ## Laravel Cloud notes
 

@@ -37,7 +37,7 @@ live in `config/piu.php` (`lob.prices`) so they can be updated without code.
 
 ## Status
 
-Part 1 built (PR #15). Part 2 (tracking) below.
+Part 1 built (PR #15). Part 2 (tracking webhooks, returned mail) built (PR #16); see CLAUDE.md.
 
 ## What gets built
 

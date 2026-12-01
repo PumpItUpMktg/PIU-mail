@@ -2,10 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\LobWebhookController;
 use App\Lob\LobClient;
 use App\Lob\LobException;
 use App\Models\PostcardDesign;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * End-to-end Lob check for ops: key, mode, an address check, and every active
@@ -37,6 +40,15 @@ class CheckLob extends Command
         } catch (LobException $e) {
             $line('Address check', false, $this->explain($e));
             $ok = false;
+        }
+
+        $url = rtrim((string) config('app.url'), '/').'/webhooks/lob';
+        $last = Cache::get(LobWebhookController::LAST_EVENT_KEY);
+        if ((string) config('piu.lob.webhook_secret') === '') {
+            $line('Tracking', false, "LOB_WEBHOOK_SECRET not set. In Lob: Webhooks > create one for {$url} (postcard events), then copy its secret here.");
+            $ok = false;
+        } else {
+            $line('Tracking', true, "webhook {$url}; last event ".($last ? CarbonImmutable::parse($last)->diffForHumans() : 'none yet'));
         }
 
         $designs = PostcardDesign::withoutGlobalScopes()->where('active', true)->get();

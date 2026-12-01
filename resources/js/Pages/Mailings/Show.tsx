@@ -21,6 +21,8 @@ type Row = {
     lob_postcard_id: string | null;
     expected_delivery_date: string | null;
     error: string | null;
+    tracking_status: string | null;
+    tracking_at: string | null;
     site_address: string;
     municipality: string | null;
     site_zip: string | null;
@@ -35,7 +37,9 @@ const HOME: Record<string, { label: string; cls: string }> = {
     cancelled: { label: 'Cancelled', cls: 'text-slate-400' },
 };
 
-export default function MailingShow({ mailing, counts, rows }: { mailing: Mailing; counts: Record<string, number>; rows: Row[] }) {
+type Props = { mailing: Mailing; counts: Record<string, number>; tracking: Record<string, number>; trackingLabels: Record<string, string>; rows: Row[] };
+
+export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows }: Props) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const n = (k: string) => counts[k] ?? 0;
 
@@ -80,12 +84,35 @@ export default function MailingShow({ mailing, counts, rows }: { mailing: Mailin
                     ))}
                 </section>
 
+                {n('submitted') > 0 && (
+                    <section className="rounded border border-slate-200 bg-white p-3 text-sm">
+                        <h2 className="mb-1 font-medium text-slate-900">USPS tracking (from Lob)</h2>
+                        {Object.keys(tracking).length === 0 ? (
+                            <p className="text-slate-500">No tracking yet. Lob reports "mailed" once the cards enter the mail, usually within a few business days.</p>
+                        ) : (
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                {Object.entries(trackingLabels).map(([k, label]) =>
+                                    tracking[k] ? (
+                                        <span key={k} className={k === 'returned_to_sender' ? 'text-amber-800' : 'text-slate-700'}>
+                                            <span className="font-semibold">{tracking[k]}</span> {label.toLowerCase()}
+                                        </span>
+                                    ) : null,
+                                )}
+                            </div>
+                        )}
+                        {(tracking.returned_to_sender ?? 0) > 0 && (
+                            <p className="mt-1 text-xs text-amber-800">Returned homes were added to the do-not-mail list for a year (reason: returned mail).</p>
+                        )}
+                    </section>
+                )}
+
                 <section className="overflow-x-auto rounded border border-slate-200 bg-white">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-slate-50 text-slate-600">
                             <tr>
                                 <th className="px-3 py-2">Address</th>
                                 <th className="px-3 py-2">Status</th>
+                                <th className="px-3 py-2">Tracking</th>
                                 <th className="hidden px-3 py-2 sm:table-cell">Expected delivery</th>
                                 <th className="hidden px-3 py-2 md:table-cell">Detail</th>
                             </tr>
@@ -100,6 +127,9 @@ export default function MailingShow({ mailing, counts, rows }: { mailing: Mailin
                                         </div>
                                     </td>
                                     <td className={`px-3 py-2 ${HOME[r.status]?.cls ?? ''}`}>{HOME[r.status]?.label ?? r.status}</td>
+                                    <td className={`px-3 py-2 ${r.tracking_status === 'returned_to_sender' ? 'text-amber-800' : ''}`}>
+                                        {r.tracking_status ? trackingLabels[r.tracking_status] ?? r.tracking_status : ''}
+                                    </td>
                                     <td className="hidden px-3 py-2 sm:table-cell">{r.expected_delivery_date ?? ''}</td>
                                     <td className="hidden px-3 py-2 text-xs text-slate-600 md:table-cell">{r.error ?? r.lob_postcard_id ?? ''}</td>
                                 </tr>
