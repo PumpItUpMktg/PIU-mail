@@ -20,6 +20,12 @@ more but makes the system better or simpler, the owner prefers it. **Never
 decide on cost alone: show the costs (with sources) and let the owner
 decide.** One provider beats a patchwork (e.g. all maps are Google).
 
+## Parked follow-ups
+
+The owner's parked items (e.g. **rotate the Joby API key** into admin > Tenants
+and remove `JOBY_API_KEY`) are in `docs/follow-ups.md`. Mention them when
+relevant; remove an item when done.
+
 ## Locked product decisions
 
 - **Mail addressing:** "Current Resident" + street address. **No names are
