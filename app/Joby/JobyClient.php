@@ -73,10 +73,25 @@ final class JobyClient
         return ['invoiced' => round($invoiced, 2), 'paid' => round($paid, 2)];
     }
 
-    /** @param  array<string, mixed>  $lead */
+    /**
+     * Keeps LEAD_FIELDS, plus the assigned field tech's FIRST name only
+     * (owner-approved exception 2026-12-01: our own staff, never a customer).
+     *
+     * @param  array<string, mixed>  $lead
+     */
     public static function safeLead(array $lead): array
     {
-        return array_intersect_key($lead, array_flip(self::LEAD_FIELDS));
+        return array_intersect_key($lead, array_flip(self::LEAD_FIELDS))
+            + ['tech_first_name' => self::firstName($lead['primary_field_worker_name'] ?? null)];
+    }
+
+    /** "Mike O'Brien" -> "Mike"; never more than the first word. */
+    public static function firstName(mixed $fullName): ?string
+    {
+        $first = preg_split('/\s+/', trim((string) $fullName))[0] ?? '';
+        $first = mb_substr((string) preg_replace("/[^\p{L}'\-]/u", '', $first), 0, 40);
+
+        return $first === '' ? null : $first;
     }
 
     /** @param  array<string, mixed>  $query */

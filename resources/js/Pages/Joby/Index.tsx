@@ -2,12 +2,13 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
 
-type InboxRow = { id: string; number: string; address: string; job_type: string | null; brand: string | null; done_at: string | null; matched: boolean };
+type InboxRow = { id: string; number: string; address: string; job_type: string | null; tech: string | null; brand: string | null; done_at: string | null; matched: boolean };
 type PostcardRow = {
     id: string;
     number: string;
     address: string;
     job_type: string | null;
+    tech: string | null;
     status: string | null;
     created_at: string | null;
     mailing: { id: string; name: string } | null;
@@ -21,6 +22,7 @@ type AllRow = {
     address: string;
     status: string | null;
     job_type: string | null;
+    tech: string | null;
     brand: string | null;
     updated: string | null;
     nj: boolean;
@@ -106,6 +108,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         </td>
                                         <td className="hidden px-3 py-2 md:table-cell">
                                             {j.job_type}
+                                            {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
                                             {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
                                         </td>
                                         <td className="hidden px-3 py-2 sm:table-cell">{j.done_at}</td>
@@ -155,7 +158,8 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                             <td className="px-3 py-2">
                                                 {p.address}
                                                 <div className="text-xs text-slate-500">
-                                                    {p.job_type} · {p.how}
+                                                    {p.job_type}
+                                                    {p.tech ? ` · tech ${p.tech}` : ''} · {p.how}
                                                 </div>
                                             </td>
                                             <td className="hidden px-3 py-2 md:table-cell">
@@ -242,6 +246,7 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                 </td>
                                 <td className="hidden px-3 py-2 md:table-cell">
                                     {j.job_type}
+                                    {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
                                     {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
                                 </td>
                                 <td className="px-3 py-2">

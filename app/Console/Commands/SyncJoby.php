@@ -10,7 +10,7 @@ use Throwable;
 /** Pulls changed Joby jobs for every company with a Joby key (scheduled every 10 minutes). */
 class SyncJoby extends Command
 {
-    protected $signature = 'piu:sync-joby {--tenant= : Only this company (slug)}';
+    protected $signature = 'piu:sync-joby {--tenant= : Only this company (slug)} {--full : Re-read the whole attribution window (e.g. after adding a field)}';
 
     protected $description = 'Sync Joby jobs: seeds for Target Areas and postcard attribution';
 
@@ -28,7 +28,7 @@ class SyncJoby extends Command
         $failed = false;
         foreach ($tenants as $tenant) {
             try {
-                $s = $sync->sync($tenant);
+                $s = $sync->sync($tenant, full: (bool) $this->option('full'));
                 $this->info("{$tenant->name}: {$s['seen']} changed, {$s['new']} new, {$s['done']} finished, {$s['attributed']} from postcards");
             } catch (Throwable $e) {
                 $this->error("{$tenant->name}: ".$e->getMessage());

@@ -26,7 +26,7 @@ class JobyController extends Controller
             ->orderByDesc('done_at')->limit(200)->get()
             ->map(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
-                'job_type' => $j->job_type, 'brand' => $j->brand?->name, 'done_at' => $j->done_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+                'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name, 'done_at' => $j->done_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
                 'matched' => $j->parcel_id !== null,
             ]);
 
@@ -34,7 +34,7 @@ class JobyController extends Controller
             ->whereNotNull('attribution')->orderByDesc('joby_created_at')->limit(200)->get()
             ->map(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
-                'job_type' => $j->job_type, 'status' => $j->status,
+                'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'status' => $j->status,
                 'created_at' => $j->joby_created_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
                 'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
                 'how' => $j->attribution === 'address' ? 'Mailed this home' : 'Ad source says postcard',
@@ -72,7 +72,7 @@ class JobyController extends Controller
             ->paginate(50)->withQueryString()
             ->through(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
-                'status' => $j->status, 'job_type' => $j->job_type, 'brand' => $j->brand?->name,
+                'status' => $j->status, 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name,
                 'updated' => $j->joby_updated_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
                 'nj' => $j->state === 'NJ', 'matched' => $j->parcel_id !== null,
                 'target_area_id' => $j->target_area_id, 'hidden' => $j->dismissed_at !== null,

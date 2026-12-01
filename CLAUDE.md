@@ -29,7 +29,9 @@ relevant; remove an item when done.
 ## Locked product decisions
 
 - **Mail addressing:** "Current Resident" + street address. **No names are
-  ever imported, stored, or printed.**
+  ever imported, stored, or printed.** One owner-approved exception
+  (2026-12-01): the assigned **field tech's first name** from Joby (our own
+  staff, never a customer), shown on Joby jobs. Never a last name.
 - **Scope:** New Jersey only. Source: NJOGIS statewide *Parcels and MOD-IV
   Composite*.
 - **Tenancy: tenant = company, brands underneath.** `tenants` (the company) →
@@ -292,8 +294,10 @@ data migration + TenantSeeder; per-service-type rules optional).
 - **PRIVACY (hard):** Joby leads carry first/last name, phone, email, notes and
   custom fields. `App\Joby\JobyClient::safeLead` keeps only `LEAD_FIELDS`
   (id, number, status, job type, ad/job source, address, unit, city, state,
-  ZIP, dates); nothing else is stored or logged. Errors carry status + Joby's
-  message only (key redacted). A test plants sentinels and proves it.
+  ZIP, dates) plus `tech_first_name` (first word of
+  `primary_field_worker_name`, owner-approved exception 2026-12-01); nothing
+  else is stored or logged. Errors carry status + Joby's message only (key
+  redacted). A test plants sentinels (incl. the tech's last name) and proves it.
 - Keys: `tenants.joby_api_key` (`encrypted` cast, hidden, edited in admin >
   Tenants: blank keeps the saved key, never shown back). `JOBY_API_KEY` is a
   fallback for `JOBY_FALLBACK_TENANT` (default PIU) only. Tenant also holds
@@ -393,7 +397,7 @@ php artisan piu:reset-password you@example.com
 php artisan piu:check-google-maps      # Google maps + address search end to end (names the setting to fix)
 php artisan piu:check-lob [--proof=DESIGN_ID]   # Lob key, address check, design templates (+ test proof)
 php artisan piu:dispatch-mailings      # hourly: hand mailings due today to Lob
-php artisan piu:sync-joby [--tenant=slug]   # every 10 min: Joby jobs, seeds, postcard attribution
+php artisan piu:sync-joby [--tenant=slug] [--full]   # every 10 min; --full re-reads 180 days (after adding a field)
 php artisan piu:check-joby             # Joby key, statuses, recent jobs per company
 
 ./vendor/bin/pest
