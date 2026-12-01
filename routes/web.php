@@ -50,6 +50,7 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/joby', [JobyController::class, 'index'])->name('joby.index');
     Route::post('/joby/{id}/dismiss', [JobyController::class, 'dismiss'])->name('joby.dismiss');
+    Route::post('/joby/{id}/unhide', [JobyController::class, 'unhide'])->name('joby.unhide');
 
     Route::get('/suppressions', [SuppressionController::class, 'index'])->name('suppressions.index');
     Route::post('/suppressions', [SuppressionController::class, 'store'])->name('suppressions.store');

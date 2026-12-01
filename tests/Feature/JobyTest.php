@@ -274,3 +274,28 @@ test('the state may come as NJ, N.J. or New Jersey', function () {
         ->and(JobySync::state('PA'))->toBe('PA')
         ->and(JobySync::state(null))->toBeNull();
 });
+
+test('All jobs tab: every synced job, searchable and filterable by status; hidden jobs can be brought back', function () {
+    fakeJoby([[
+        jobyLead(['id' => 'lead_done']),
+        jobyLead(['id' => 'lead_est', 'lead_number' => '2002', 'status' => 'Estimate', 'address' => '7 Oak Rd', 'city' => 'Morristown', 'postal_code' => '07960']),
+        jobyLead(['id' => 'lead_pa', 'lead_number' => '3003', 'state' => 'PA', 'address' => '1 Penn St', 'postal_code' => '19104']),
+    ]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $done = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_done')->first();
+    $this->actingAs($this->office)->post("/joby/{$done->id}/dismiss");
+
+    $this->actingAs($this->office)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p
+        ->where('tab', 'all')->where('counts.all', 3)->has('all.data', 3)->where('statuses', ['Done', 'Estimate']));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=oak')->assertInertia(fn (Assert $p) => $p
+        ->has('all.data', 1)->where('all.data.0.number', '2002')->where('all.data.0.can_target', false));
+    $this->actingAs($this->office)->get('/joby?tab=all&status=Done')->assertInertia(fn (Assert $p) => $p->has('all.data', 2));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=3003')->assertInertia(fn (Assert $p) => $p->where('all.data.0.nj', false)->where('all.data.0.can_target', false));
+
+    $this->actingAs($this->office)->post("/joby/{$done->id}/unhide")->assertRedirect();
+    $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->where('inbox.0.id', $done->id));
+
+    $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id, 'role' => Role::Office]);
+    $this->actingAs($outsider)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 0)->has('all.data', 0));
+    $this->actingAs($outsider)->post("/joby/{$done->id}/unhide")->assertNotFound();
+});

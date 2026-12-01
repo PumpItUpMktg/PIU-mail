@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\JobyJob;
 use App\Models\Tenant;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,7 +18,7 @@ class JobyController extends Controller
 {
     public function index(Request $request): Response
     {
-        $tab = $request->query('tab') === 'postcards' ? 'postcards' : 'inbox';
+        $tab = in_array($request->query('tab'), ['postcards', 'all'], true) ? $request->query('tab') : 'inbox';
 
         $inbox = JobyJob::query()->with('brand:id,name')
             ->where('status', config('piu.joby.done_status'))->where('state', 'NJ')
@@ -44,6 +45,10 @@ class JobyController extends Controller
 
         return Inertia::render('Joby/Index', [
             'tab' => $tab,
+            'all' => $tab === 'all' ? $this->all($request) : null,
+            'filters' => ['q' => (string) $request->query('q', ''), 'status' => (string) $request->query('status', '')],
+            'statuses' => JobyJob::query()->whereNotNull('status')->distinct()->orderBy('status')->pluck('status'),
+            'counts' => ['all' => JobyJob::query()->count()],
             'inbox' => $inbox,
             'postcards' => $postcards,
             'totals' => ['leads' => $postcards->count(), 'revenue' => round((float) $postcards->sum('revenue'), 2)],
@@ -51,6 +56,36 @@ class JobyController extends Controller
             'lastSync' => $tenant?->joby_last_sync_at?->diffForHumans(),
             'lastError' => $tenant?->joby_last_error,
         ]);
+    }
+
+    /** Every synced job, newest change first; search by address, job number or service type. */
+    private function all(Request $request): LengthAwarePaginator
+    {
+        $q = trim((string) $request->query('q', ''));
+        $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
+
+        return JobyJob::query()->with('brand:id,name', 'mailing:id,name')
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('address', 'ilike', $like)->orWhere('city', 'ilike', $like)
+                ->orWhere('postal_code', 'ilike', $like)->orWhere('lead_number', 'ilike', $like)->orWhere('job_type', 'ilike', $like)))
+            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->query('status')))
+            ->orderByDesc('joby_updated_at')
+            ->paginate(50)->withQueryString()
+            ->through(fn (JobyJob $j) => [
+                'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
+                'status' => $j->status, 'job_type' => $j->job_type, 'brand' => $j->brand?->name,
+                'updated' => $j->joby_updated_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+                'nj' => $j->state === 'NJ', 'matched' => $j->parcel_id !== null,
+                'target_area_id' => $j->target_area_id, 'hidden' => $j->dismissed_at !== null,
+                'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
+                'can_target' => $j->status === config('piu.joby.done_status') && $j->state === 'NJ' && $j->target_area_id === null,
+            ]);
+    }
+
+    public function unhide(string $id): RedirectResponse
+    {
+        JobyJob::findOrFail($id)->update(['dismissed_at' => null]);
+
+        return back()->with('success', 'Back in the inbox.');
     }
 
     public function dismiss(string $id): RedirectResponse
