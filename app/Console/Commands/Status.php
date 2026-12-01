@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Enums\CountyStatus;
+use App\Http\Controllers\LobWebhookController;
 use App\Maps\GoogleMaps;
 use App\Models\County;
 use Carbon\CarbonImmutable;
@@ -64,6 +65,13 @@ class Status extends Command
         };
         $this->line('Google maps    '.$google);
         $problems += str_starts_with($google, 'OK') || str_starts_with($google, 'not checked') ? 0 : 1;
+
+        $lobEvent = Cache::get(LobWebhookController::LAST_EVENT_KEY);
+        $this->line('Lob            '.match (true) {
+            (string) config('piu.lob.key') === '' => 'not configured (LOB_API_KEY empty: mailing is off)',
+            default => (str_starts_with((string) config('piu.lob.key'), 'live_') ? 'LIVE' : 'TEST mode')
+                .((string) config('piu.lob.webhook_secret') === '' ? ', tracking webhooks not set up' : ', last tracking event '.($lobEvent ? CarbonImmutable::parse($lobEvent)->diffForHumans() : 'none yet')),
+        });
 
         $fresh = Cache::get(self::FRESHNESS_KEY);
         $this->line('Freshness      '.($fresh ? 'last checked '.CarbonImmutable::parse($fresh)->diffForHumans() : 'not run yet (weekly, Mondays 04:17)'));

@@ -243,7 +243,7 @@ test('routes: Office sees the estimate and creates the mailing; tech is refused;
 });
 
 test('piu:check-lob: test mode checks a sample address and templates, and renders a proof', function () {
-    config(['piu.lob.key' => 'test_abc']);
+    config(['piu.lob.key' => 'test_abc', 'piu.lob.webhook_secret' => 'whsec']);
     Http::fake([
         'api.lob.com/v1/us_verifications' => Http::response(['deliverability' => 'deliverable', 'components' => ['city' => 'SAN FRANCISCO']]),
         'api.lob.com/v1/templates/*' => Http::response(['id' => 'tmpl_front12345678']),

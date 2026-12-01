@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Lob\LobTracking;
 use App\Mailing\MailingPlanner;
 use App\Models\Mailing;
 use App\Models\MailingRecipient;
@@ -50,7 +51,7 @@ class MailingController extends Controller
 
         $rows = DB::table('mailing_recipients as r')->join('parcels as p', 'p.id', '=', 'r.parcel_id')
             ->where('r.mailing_id', $mailing->id)->orderBy('p.site_address')
-            ->get(['r.status', 'r.deliverability', 'r.postal_city', 'r.lob_postcard_id', 'r.expected_delivery_date', 'r.error', 'p.site_address', 'p.municipality', 'p.site_zip']);
+            ->get(['r.status', 'r.deliverability', 'r.postal_city', 'r.lob_postcard_id', 'r.expected_delivery_date', 'r.error', 'r.tracking_status', 'r.tracking_at', 'p.site_address', 'p.municipality', 'p.site_zip']);
 
         return Inertia::render('Mailings/Show', [
             'mailing' => [
@@ -61,6 +62,8 @@ class MailingController extends Controller
                 'can_cancel' => $request->user()->can('mail', $area) && $mailing->dispatched_at === null && $mailing->status->value === 'scheduled',
             ],
             'counts' => $rows->countBy('status'),
+            'tracking' => $rows->whereNotNull('tracking_status')->countBy('tracking_status'),
+            'trackingLabels' => LobTracking::LABELS,
             'rows' => $rows,
         ]);
     }

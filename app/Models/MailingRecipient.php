@@ -24,7 +24,7 @@ class MailingRecipient extends Model
 
     protected function casts(): array
     {
-        return ['mail_date' => 'date', 'expected_delivery_date' => 'date', 'attempts' => 'integer'];
+        return ['mail_date' => 'date', 'expected_delivery_date' => 'date', 'attempts' => 'integer', 'tracking_at' => 'datetime'];
     }
 
     /** @return BelongsTo<Mailing, $this> */
