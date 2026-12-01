@@ -15,6 +15,9 @@ class PostcardDesign extends Model
 
     protected $guarded = ['id'];
 
+    /** @var array<string, mixed> */
+    protected $attributes = ['active' => true];
+
     protected function casts(): array
     {
         return ['size' => PostcardSize::class, 'active' => 'boolean'];
