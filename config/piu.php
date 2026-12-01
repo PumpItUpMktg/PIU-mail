@@ -62,6 +62,16 @@ return [
         'free_verifications' => 300, // per month
     ],
 
+    // Joby (relay 05). Each company's key lives encrypted on its tenant
+    // (admin > Tenants). JOBY_API_KEY is a temporary fallback for one company.
+    'joby' => [
+        'base_url' => 'https://api.joby.io/v1',
+        'key' => env('JOBY_API_KEY'),
+        'fallback_tenant' => env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing'),
+        'done_status' => 'Done',
+        'attribution_days' => (int) env('PIU_ATTRIBUTION_DAYS', 180),
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],
