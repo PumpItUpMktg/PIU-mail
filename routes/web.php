@@ -42,6 +42,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/mailings/{id}/cancel', [MailingController::class, 'cancel'])->name('mailings.cancel');
 
     Route::get('/designs', [PostcardDesignController::class, 'index'])->name('designs.index');
+    Route::get('/designs/preview', [PostcardDesignController::class, 'preview'])->name('designs.preview');
+    Route::get('/designs/{id}/preview', [PostcardDesignController::class, 'show'])->name('designs.show');
     Route::post('/designs', [PostcardDesignController::class, 'store'])->name('designs.store');
     Route::patch('/designs/{id}', [PostcardDesignController::class, 'update'])->name('designs.update');
 

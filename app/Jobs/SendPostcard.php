@@ -61,13 +61,13 @@ class SendPostcard implements ShouldQueue
             $postcard = $lob->createPostcard([
                 'description' => $mailing->name,
                 'to' => $to,
-                'front' => $design->front,
-                'back' => $design->back,
+                'front' => $design->artwork('front'),
+                'back' => $design->artwork('back'),
                 'size' => $mailing->size->value,
                 'mail_type' => $mailing->mail_type,
                 'use_type' => 'marketing',
                 'metadata' => ['mailing' => $mailing->name, 'recipient' => (string) $r->id],
-            ], 'piu-recipient-'.$r->id);
+            ] + array_filter(['merge_variables' => $design->mergeVariables($parcel->site_address)]), 'piu-recipient-'.$r->id);
         } catch (LobException $e) {
             if ($e->transient && $this->attempts() < $this->tries) {
                 $this->release($this->backoff[$this->attempts() - 1] ?? 1800);
