@@ -11,7 +11,7 @@ It Up Marketing (brand Sump Pump Gurus first). v1 is **New Jersey only**, on
 free state parcel data.
 
 Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-closeout.md`) · 02 map + Target Areas ·
-03 suppression + approval · 04 Lob sending + tracking · 05 Joby connector + attribution.
+03 suppression + approval · 04 Lob sending + tracking · 05 Joby connector + attribution (built).
 
 ## Owner's working rule (2026-11-30)
 
@@ -271,6 +271,46 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   `piu:check-lob` / `piu:status` show the webhook URL and the last event.
 - Not built: cancelling a postcard inside Lob's own cancellation window.
 
+## Joby connector + attribution (relay 05)
+
+Owner decisions 2026-12-01: inbox with one-click Target Areas (not automatic
+drafts); 180-day attribution window; per-company encrypted keys; every Joby
+service type goes to Sump Pump Gurus for now (tenant default brand, set by a
+data migration + TenantSeeder; per-service-type rules optional).
+
+- API: `https://api.joby.io/v1`, `Authorization: Bearer <key>`, public spec at
+  `/v1/openapi.json`. Key scopes needed (read-only): `leads:read`,
+  `invoices:read`, `settings:read`. `GET /leads?updated_since=&limit=1000`
+  (newest first, `next_cursor` → `cursor`); `GET /lead_statuses` ("Done" =
+  finished); `GET /invoices?lead_id=` (`total_price`, `remaining_balance`).
+- **PRIVACY (hard):** Joby leads carry first/last name, phone, email, notes and
+  custom fields. `App\Joby\JobyClient::safeLead` keeps only `LEAD_FIELDS`
+  (id, number, status, job type, ad/job source, address, unit, city, state,
+  ZIP, dates); nothing else is stored or logged. Errors carry status + Joby's
+  message only (key redacted). A test plants sentinels and proves it.
+- Keys: `tenants.joby_api_key` (`encrypted` cast, hidden, edited in admin >
+  Tenants: blank keeps the saved key, never shown back). `JOBY_API_KEY` is a
+  fallback for `JOBY_FALLBACK_TENANT` (default PIU) only. Tenant also holds
+  `joby_default_brand_id`, `joby_brand_map` {job type: brand id},
+  `joby_synced_until` (high-water), `joby_last_sync_at`, `joby_last_error`.
+- `App\Joby\JobySync` (`piu:sync-joby`, every 10 min, `withoutOverlapping`):
+  first run looks back 180 days, then from the high-water mark minus 10 min
+  (upsert on `(tenant_id, joby_lead_id)`). `joby_jobs`: NJ jobs matched to our
+  parcel (`SeedResolver::searchAddress` by ZIP), `done_at` when first seen Done,
+  brand by rule → default. **Attribution** (once per job): the job's parcel (or
+  street+ZIP key) has a `submitted` recipient of the same company (any brand)
+  with mail_date in [created − 180 d, created] → `attribution=address`,
+  `mailing_id` (latest); else ad/job source matching postcard/direct mail/mailer
+  → `attribution=ad_source`. Attributed jobs keep `invoiced` / `revenue`
+  (paid = total − remaining) fresh (seen jobs + 100 stalest per run).
+- UI: `/joby` "Joby jobs" (tenant-scoped): **Ready to target** (Done, NJ, not
+  used/hidden) with "Create Target Area" → `/?joby={id}` opens the map with the
+  home + brand picked; saving creates `seed_type=joby`, `joby_job_id=<Joby lead
+  id>` and links the job; **From postcards** tab with revenue. Mailing page
+  shows leads / paid / invoiced and revenue ÷ postcard cost.
+- `piu:check-joby` (key source, statuses incl. "Done", jobs changed in 7 days,
+  default brand); `piu:status` shows each company's last Joby sync or error.
+
 ## Laravel Cloud notes
 
 - Queue and cache run on the **database** driver in production (no Redis
@@ -347,6 +387,8 @@ php artisan piu:reset-password you@example.com
 php artisan piu:check-google-maps      # Google maps + address search end to end (names the setting to fix)
 php artisan piu:check-lob [--proof=DESIGN_ID]   # Lob key, address check, design templates (+ test proof)
 php artisan piu:dispatch-mailings      # hourly: hand mailings due today to Lob
+php artisan piu:sync-joby [--tenant=slug]   # every 10 min: Joby jobs, seeds, postcard attribution
+php artisan piu:check-joby             # Joby key, statuses, recent jobs per company
 
 ./vendor/bin/pest
 ./vendor/bin/pint

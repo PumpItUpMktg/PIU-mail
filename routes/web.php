@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\JobyController;
 use App\Http\Controllers\LobWebhookController;
 use App\Http\Controllers\MailingController;
 use App\Http\Controllers\ParcelController;
@@ -46,6 +47,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/designs/{id}/preview', [PostcardDesignController::class, 'show'])->name('designs.show');
     Route::post('/designs', [PostcardDesignController::class, 'store'])->name('designs.store');
     Route::patch('/designs/{id}', [PostcardDesignController::class, 'update'])->name('designs.update');
+
+    Route::get('/joby', [JobyController::class, 'index'])->name('joby.index');
+    Route::post('/joby/{id}/dismiss', [JobyController::class, 'dismiss'])->name('joby.dismiss');
 
     Route::get('/suppressions', [SuppressionController::class, 'index'])->name('suppressions.index');
     Route::post('/suppressions', [SuppressionController::class, 'store'])->name('suppressions.store');

@@ -39,9 +39,17 @@ const HOME: Record<string, { label: string; cls: string }> = {
     cancelled: { label: 'Cancelled', cls: 'text-slate-400' },
 };
 
-type Props = { mailing: Mailing; counts: Record<string, number>; tracking: Record<string, number>; trackingLabels: Record<string, string>; rows: Row[] };
+type Results = { leads: number; done: number; invoiced: number; revenue: number };
+type Props = {
+    mailing: Mailing;
+    counts: Record<string, number>;
+    tracking: Record<string, number>;
+    trackingLabels: Record<string, string>;
+    rows: Row[];
+    results: Results;
+};
 
-export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows }: Props) {
+export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows, results }: Props) {
     // While the mailing is going to Lob, refresh every 5 seconds; stops by itself when done.
     useEffect(() => {
         if (!mailing.live) return;
@@ -97,6 +105,30 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                         </div>
                     ))}
                 </section>
+
+                {n('submitted') > 0 && (
+                    <section className="rounded border border-slate-200 bg-white p-3 text-sm">
+                        <h2 className="mb-1 font-medium text-slate-900">Results (from Joby)</h2>
+                        {results.leads === 0 ? (
+                            <p className="text-slate-500">No Joby leads from these homes yet. A new lead at a mailed address within 180 days counts here.</p>
+                        ) : (
+                            <div className="flex flex-wrap gap-x-6 gap-y-1">
+                                <span>
+                                    <span className="font-semibold">{results.leads}</span> leads ({results.done} done)
+                                </span>
+                                <span>
+                                    <span className="font-semibold">${results.revenue.toFixed(2)}</span> paid of ${results.invoiced.toFixed(2)} invoiced
+                                </span>
+                                {mailing.estimated_cost != null && mailing.estimated_cost > 0 && (
+                                    <span>
+                                        vs postcards ${mailing.estimated_cost.toFixed(2)}:{' '}
+                                        <span className="font-semibold">{(results.revenue / mailing.estimated_cost).toFixed(1)}×</span> return
+                                    </span>
+                                )}
+                            </div>
+                        )}
+                    </section>
+                )}
 
                 {n('submitted') > 0 && (
                     <section className="rounded border border-slate-200 bg-white p-3 text-sm">

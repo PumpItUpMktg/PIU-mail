@@ -7,6 +7,7 @@ use App\Lob\LobClient;
 use App\Mailing\Eligibility;
 use App\Maps\GoogleMaps;
 use App\Models\Brand;
+use App\Models\JobyJob;
 use App\Models\Parcel;
 use App\Models\PostcardDesign;
 use App\Models\TargetArea;
@@ -38,7 +39,13 @@ class TargetAreaController extends Controller
     {
         $user = $request->user();
 
+        // Started from the Joby jobs inbox: the job's home is already picked.
+        $job = $request->filled('joby') ? JobyJob::query()->whereKey($request->query('joby'))->whereNull('target_area_id')->first() : null;
+        $start = $job?->parcel_id ? ParcelFeatures::collection(ParcelFeatures::query()->whereKey($job->parcel_id)->get())['features'][0] ?? null : null;
+
         return Inertia::render('Map', [
+            'start' => $start ? ['feature' => $start, 'joby_job_id' => $job->id, 'brand_id' => $job->brand_id,
+                'label' => trim(($job->job_type ? $job->job_type.' · ' : '').'Joby #'.($job->lead_number ?? $job->joby_lead_id))] : null,
             'brands' => $this->brands(),
             'defaults' => LookalikeCriteria::make()->toArray(),
             'canCreate' => $user->can('create', TargetArea::class),
@@ -107,7 +114,11 @@ class TargetAreaController extends Controller
             'excluded.*' => ['string'],
             'added' => ['array', 'max:1000'],
             'added.*' => ['string'],
+            'joby_job_id' => ['nullable', 'string'],
         ]);
+
+        // Tenant-scoped: a Joby job of another company is simply not found.
+        $job = filled($data['joby_job_id'] ?? null) ? JobyJob::find($data['joby_job_id']) : null;
 
         // Tenant-scoped lookup: another company's brand is simply not found.
         $brand = Brand::find($data['brand_id']);
@@ -118,10 +129,12 @@ class TargetAreaController extends Controller
         $seed = $resolver->fromParcel($data['parcel_id']);
         abort_if($seed === null, 422, 'That parcel has no location.');
 
-        $area = DB::transaction(function () use ($request, $builder, $brand, $seed, $data) {
+        $area = DB::transaction(function () use ($request, $builder, $brand, $seed, $data, $job) {
             $area = $builder->create(
-                $request->user(), $brand, $seed, $data['subdivision'] ?? null, $this->criteriaInput($data), $data['notes'] ?? null, SeedType::FieldFind,
+                $request->user(), $brand, $seed, $data['subdivision'] ?? null, $this->criteriaInput($data), $data['notes'] ?? null,
+                $job ? SeedType::Joby : SeedType::FieldFind, $job?->joby_lead_id,
             );
+            $job?->update(['target_area_id' => $area->id]);
 
             if (! empty($data['excluded'])) {
                 TargetAreaParcel::where('target_area_id', $area->id)->whereIn('parcel_id', $data['excluded'])->update(['included' => false]);

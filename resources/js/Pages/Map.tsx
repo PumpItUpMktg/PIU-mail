@@ -12,14 +12,17 @@ type Props = {
     basemaps: Basemaps;
     addressAutocomplete: boolean;
     center: [number, number];
+    /** Opened from the Joby jobs inbox: the job's home, brand and label. */
+    start: { feature: Home; joby_job_id: string; brand_id: string | null; label: string } | null;
 };
 
 type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes; blocked: { eligible: number; suppressed: number; recently_mailed: number } };
 type Found = { lat: number; lng: number; feature: Home | null; residential: boolean };
 
-export default function MapPage({ brands, defaults, canCreate, basemaps, addressAutocomplete, center }: Props) {
-    const [brandId, setBrandId] = useState(brands[0]?.id ?? '');
-    const [seed, setSeed] = useState<Home | null>(null);
+export default function MapPage({ brands, defaults, canCreate, basemaps, addressAutocomplete, center, start }: Props) {
+    const [brandId, setBrandId] = useState(start?.brand_id && brands.some((b) => b.id === start.brand_id) ? start.brand_id : (brands[0]?.id ?? ''));
+    const [seed, setSeed] = useState<Home | null>(start?.feature ?? null);
+    const [jobyJobId, setJobyJobId] = useState<string | null>(start?.joby_job_id ?? null);
     const [criteria, setCriteria] = useState<Criteria>(defaults);
     const [subdivision, setSubdivision] = useState('');
     const [notes, setNotes] = useState('');
@@ -125,6 +128,7 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
     };
 
     const reset = () => {
+        setJobyJobId(null);
         setSeed(null);
         setPreview(null);
         setExcluded(new Set());
@@ -144,6 +148,7 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
                 subdivision,
                 notes,
                 ...criteria,
+                joby_job_id: jobyJobId,
                 excluded: [...excluded],
                 added: [...added.keys()],
             },
@@ -211,6 +216,7 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
                                     <div className="flex items-start justify-between gap-2">
                                         <div>
                                             <div className="text-xs font-medium tracking-wide text-red-700 uppercase">Job home</div>
+                                            {jobyJobId && start && <div className="text-xs text-slate-500">From Joby: {start.label}</div>}
                                             <div className="font-semibold text-slate-900">{seed.properties.address ?? 'No address'}</div>
                                             <div className="text-sm text-slate-600">
                                                 {seed.properties.municipality} {seed.properties.zip}
