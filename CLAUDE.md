@@ -322,6 +322,17 @@ data migration + TenantSeeder; per-service-type rules optional).
   home + brand picked; saving creates `seed_type=joby`, `joby_job_id=<Joby lead
   id>` and links the job; **From postcards** tab with revenue. Mailing page
   shows leads / paid / invoiced and revenue ÷ postcard cost.
+- **Tech logins (owner decision 2026-12-02):** a tech sees only the Joby jobs
+  assigned to them (`JobyJob::scopeVisibleTo`: `joby_jobs.field_workers`
+  jsonb `[{id, first}]`, primary first, contains `users.joby_field_worker_id`;
+  primary or helper). An unlinked tech sees none. Applies to every tab, hide /
+  unhide and `/?joby=`. Nav says "My jobs" for techs. **Team page** `/team`
+  (`TeamController`, Office only; super admin uses /admin > Users, which has the
+  same link field): add a tech (name, email, password >= 12, Joby field worker
+  picked from workers seen on the company's jobs, `JobyJob::knownFieldWorkers`),
+  edit, reset password, switch off/on (`users.deactivated_at`; never deleted).
+  A switched-off login can't sign in and is signed out on its next request
+  (`ResolveCurrentTenant`). Techs still can't approve or send.
 - `piu:check-joby` (key source, statuses incl. "Done", jobs changed in 7 days,
   default brand); `piu:status` shows each company's last Joby sync or error.
 

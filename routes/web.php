@@ -8,6 +8,7 @@ use App\Http\Controllers\ParcelController;
 use App\Http\Controllers\PostcardDesignController;
 use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
+use App\Http\Controllers\TeamController;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
@@ -51,6 +52,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/joby', [JobyController::class, 'index'])->name('joby.index');
     Route::post('/joby/{id}/dismiss', [JobyController::class, 'dismiss'])->name('joby.dismiss');
     Route::post('/joby/{id}/unhide', [JobyController::class, 'unhide'])->name('joby.unhide');
+
+    Route::get('/team', [TeamController::class, 'index'])->name('team.index');
+    Route::post('/team', [TeamController::class, 'store'])->name('team.store');
+    Route::patch('/team/{id}', [TeamController::class, 'update'])->name('team.update');
 
     Route::get('/suppressions', [SuppressionController::class, 'index'])->name('suppressions.index');
     Route::post('/suppressions', [SuppressionController::class, 'store'])->name('suppressions.store');

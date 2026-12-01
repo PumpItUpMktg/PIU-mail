@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Role;
 use App\Models\JobyJob;
 use App\Models\Tenant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -12,7 +13,8 @@ use Inertia\Response;
 
 /**
  * The Joby jobs inbox: finished New Jersey jobs ready to become Target Areas,
- * and the leads that came from postcards. Tenant-scoped through JobyJob.
+ * and the leads that came from postcards. Tenant-scoped through JobyJob;
+ * a tech sees only the jobs assigned to them (JobyJob::visibleTo).
  */
 class JobyController extends Controller
 {
@@ -20,7 +22,7 @@ class JobyController extends Controller
     {
         $tab = in_array($request->query('tab'), ['postcards', 'all'], true) ? $request->query('tab') : 'inbox';
 
-        $inbox = JobyJob::query()->with('brand:id,name')
+        $inbox = JobyJob::query()->visibleTo($request->user())->with('brand:id,name')
             ->where('status', config('piu.joby.done_status'))->where('state', 'NJ')
             ->whereNull('target_area_id')->whereNull('dismissed_at')
             ->orderByDesc('done_at')->limit(200)->get()
@@ -30,7 +32,7 @@ class JobyController extends Controller
                 'matched' => $j->parcel_id !== null,
             ]);
 
-        $postcards = JobyJob::query()->with('mailing:id,name,estimated_cost')
+        $postcards = JobyJob::query()->visibleTo($request->user())->with('mailing:id,name,estimated_cost')
             ->whereNotNull('attribution')->orderByDesc('joby_created_at')->limit(200)->get()
             ->map(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
@@ -47,8 +49,9 @@ class JobyController extends Controller
             'tab' => $tab,
             'all' => $tab === 'all' ? $this->all($request) : null,
             'filters' => ['q' => (string) $request->query('q', ''), 'status' => (string) $request->query('status', '')],
-            'statuses' => JobyJob::query()->whereNotNull('status')->distinct()->orderBy('status')->pluck('status'),
-            'counts' => ['all' => JobyJob::query()->count()],
+            'statuses' => JobyJob::query()->visibleTo($request->user())->whereNotNull('status')->distinct()->orderBy('status')->pluck('status'),
+            'counts' => ['all' => JobyJob::query()->visibleTo($request->user())->count()],
+            'techUnlinked' => $request->user()->role === Role::Tech && blank($request->user()->joby_field_worker_id),
             'inbox' => $inbox,
             'postcards' => $postcards,
             'totals' => ['leads' => $postcards->count(), 'revenue' => round((float) $postcards->sum('revenue'), 2)],
@@ -64,7 +67,7 @@ class JobyController extends Controller
         $q = trim((string) $request->query('q', ''));
         $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
 
-        return JobyJob::query()->with('brand:id,name', 'mailing:id,name')
+        return JobyJob::query()->visibleTo($request->user())->with('brand:id,name', 'mailing:id,name')
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('address', 'ilike', $like)->orWhere('city', 'ilike', $like)
                 ->orWhere('postal_code', 'ilike', $like)->orWhere('lead_number', 'ilike', $like)->orWhere('job_type', 'ilike', $like)))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->query('status')))
@@ -81,16 +84,16 @@ class JobyController extends Controller
             ]);
     }
 
-    public function unhide(string $id): RedirectResponse
+    public function unhide(Request $request, string $id): RedirectResponse
     {
-        JobyJob::findOrFail($id)->update(['dismissed_at' => null]);
+        JobyJob::query()->visibleTo($request->user())->findOrFail($id)->update(['dismissed_at' => null]);
 
         return back()->with('success', 'Back in the inbox.');
     }
 
-    public function dismiss(string $id): RedirectResponse
+    public function dismiss(Request $request, string $id): RedirectResponse
     {
-        $job = JobyJob::findOrFail($id);
+        $job = JobyJob::query()->visibleTo($request->user())->findOrFail($id);
         $job->update(['dismissed_at' => now()]);
 
         return back()->with('success', 'Hidden from the inbox.');

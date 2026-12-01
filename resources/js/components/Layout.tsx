@@ -19,12 +19,13 @@ export default function Layout({ children, full = false }: { children: ReactNode
         <div className={`flex flex-col bg-slate-50 ${full ? 'h-dvh' : 'min-h-dvh'}`}>
             <header className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-slate-900 px-4 py-2">
                 <span className="font-semibold text-white">PIU-mail</span>
-                <nav className="flex gap-1">
+                <nav className="flex flex-wrap gap-1">
                     {nav('/', 'New Target Area')}
                     {nav('/target-areas', 'Target Areas')}
-                    {nav('/joby', 'Joby jobs')}
+                    {nav('/joby', auth?.isTech ? 'My jobs' : 'Joby jobs')}
                     {nav('/suppressions', 'Do not mail')}
                     {nav('/designs', 'Postcards')}
+                    {auth?.canManageTeam && nav('/team', 'Team')}
                 </nav>
                 {auth && (
                     <div className="ml-auto flex items-center gap-3 text-sm text-slate-300">

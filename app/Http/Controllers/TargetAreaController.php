@@ -40,7 +40,7 @@ class TargetAreaController extends Controller
         $user = $request->user();
 
         // Started from the Joby jobs inbox: the job's home is already picked.
-        $job = $request->filled('joby') ? JobyJob::query()->whereKey($request->query('joby'))->whereNull('target_area_id')->first() : null;
+        $job = $request->filled('joby') ? JobyJob::query()->visibleTo($request->user())->whereKey($request->query('joby'))->whereNull('target_area_id')->first() : null;
         $start = $job?->parcel_id ? ParcelFeatures::collection(ParcelFeatures::query()->whereKey($job->parcel_id)->get())['features'][0] ?? null : null;
 
         return Inertia::render('Map', [
@@ -118,7 +118,7 @@ class TargetAreaController extends Controller
         ]);
 
         // Tenant-scoped: a Joby job of another company is simply not found.
-        $job = filled($data['joby_job_id'] ?? null) ? JobyJob::find($data['joby_job_id']) : null;
+        $job = filled($data['joby_job_id'] ?? null) ? JobyJob::query()->visibleTo($request->user())->find($data['joby_job_id']) : null;
 
         // Tenant-scoped lookup: another company's brand is simply not found.
         $brand = Brand::find($data['brand_id']);
