@@ -50,6 +50,8 @@ return [
     // 2026-11-30); used only for the estimate shown before a mailing.
     'lob' => [
         'key' => env('LOB_API_KEY'),
+        // Lob dashboard > Webhooks: the secret Lob signs deliveries with. URL: {APP_URL}/webhooks/lob
+        'webhook_secret' => env('LOB_WEBHOOK_SECRET'),
         'mail_type' => 'usps_first_class',
         'prices' => [
             '4x6' => (float) env('LOB_PRICE_4X6', 0.909),

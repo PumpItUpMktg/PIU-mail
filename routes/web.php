@@ -1,12 +1,20 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\LobWebhookController;
 use App\Http\Controllers\MailingController;
 use App\Http\Controllers\ParcelController;
 use App\Http\Controllers\PostcardDesignController;
 use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
+
+// Lob delivery-tracking webhooks: no login, signed by Lob (see LobWebhookController).
+Route::post('/webhooks/lob', LobWebhookController::class)
+    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->middleware('throttle:600,1')
+    ->name('webhooks.lob');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
