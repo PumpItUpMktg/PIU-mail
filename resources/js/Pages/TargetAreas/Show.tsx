@@ -5,6 +5,7 @@ import ParcelMap from '../../components/ParcelMap';
 import { money } from '../../lib/http';
 import type { Basemaps, Criteria, Home, Homes, Mark } from '../../lib/types';
 import { isBlocked, Legend } from '../Map';
+import MailingPanel, { type DesignOption, type MailingRow } from '../../components/MailingPanel';
 
 type Area = {
     id: string;
@@ -27,7 +28,7 @@ type Area = {
 
 type Check = { eligible: number; suppressed: number; recently_mailed: number; as_of: string };
 type Event = { event: string; user: string | null; note: string | null; at: string | null };
-type Can = { update: boolean; editSubdivision: boolean; delete: boolean; submit: boolean; approve: boolean; sendBack: boolean; archive: boolean };
+type Can = { update: boolean; editSubdivision: boolean; delete: boolean; submit: boolean; approve: boolean; sendBack: boolean; archive: boolean; mail: boolean };
 
 const STATUS: Record<string, { label: string; cls: string }> = {
     draft: { label: 'Draft', cls: 'bg-slate-100 text-slate-700' },
@@ -36,9 +37,20 @@ const STATUS: Record<string, { label: string; cls: string }> = {
     archived: { label: 'Archived', cls: 'bg-slate-200 text-slate-600' },
 };
 
-type Props = { area: Area; homes: Homes; seed: Home | null; can: Can; check: Check; history: Event[]; basemaps: Basemaps };
+type Props = {
+    area: Area;
+    homes: Homes;
+    seed: Home | null;
+    can: Can;
+    check: Check;
+    history: Event[];
+    basemaps: Basemaps;
+    mailings: MailingRow[];
+    designs: DesignOption[];
+    lob: { configured: boolean; test_mode: boolean };
+};
 
-export default function Show({ area, homes, seed, can, check, history, basemaps }: Props) {
+export default function Show({ area, homes, seed, can, check, history, basemaps, mailings, designs, lob }: Props) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const [sendingBack, setSendingBack] = useState(false);
     const [reason, setReason] = useState('');
@@ -187,6 +199,10 @@ export default function Show({ area, homes, seed, can, check, history, basemaps 
                                 </label>
                                 <button className="rounded bg-slate-900 px-3 py-1.5 text-white">Rename</button>
                             </form>
+                        )}
+
+                        {(area.status === 'approved' || mailings.length > 0) && (
+                            <MailingPanel areaId={area.id} canMail={can.mail} mailings={mailings} designs={designs} lob={lob} />
                         )}
 
                         {history.length > 0 && (

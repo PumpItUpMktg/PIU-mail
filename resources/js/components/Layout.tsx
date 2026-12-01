@@ -23,6 +23,7 @@ export default function Layout({ children, full = false }: { children: ReactNode
                     {nav('/', 'New Target Area')}
                     {nav('/target-areas', 'Target Areas')}
                     {nav('/suppressions', 'Do not mail')}
+                    {nav('/designs', 'Postcards')}
                 </nav>
                 {auth && (
                     <div className="ml-auto flex items-center gap-3 text-sm text-slate-300">
