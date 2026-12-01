@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Enums\SeedType;
+use App\Lob\LobClient;
 use App\Mailing\Eligibility;
 use App\Maps\GoogleMaps;
 use App\Models\Brand;
 use App\Models\Parcel;
+use App\Models\PostcardDesign;
 use App\Models\TargetArea;
 use App\Models\TargetAreaParcel;
 use App\Support\CurrentTenant;
@@ -174,7 +176,12 @@ class TargetAreaController extends Controller
                 'approve' => $user->can('approve', $area),
                 'sendBack' => $user->can('sendBack', $area),
                 'archive' => $user->can('archive', $area),
+                'mail' => $user->can('mail', $area),
             ],
+            'mailings' => MailingController::forArea($area),
+            'designs' => PostcardDesign::query()->where('brand_id', $area->brand_id)->where('active', true)->orderBy('name')
+                ->get(['id', 'name', 'size'])->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'size' => $d->size->value])->values(),
+            'lob' => ['configured' => app(LobClient::class)->configured(), 'test_mode' => app(LobClient::class)->testMode()],
             'basemaps' => app(GoogleMaps::class)->basemaps(),
             'addressAutocomplete' => app(GoogleMaps::class)->configured(),
         ]);
