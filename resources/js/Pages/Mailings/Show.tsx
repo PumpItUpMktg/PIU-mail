@@ -67,7 +67,7 @@ export default function MailingShow({ mailing, counts, rows }: { mailing: Mailin
                     )}
                 </div>
                 {mailing.test_mode && (
-                    <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">TEST MODE: these postcards were rendered by Lob but never printed, mailed or billed.</p>
+                    <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">TEST MODE: Lob renders these postcards but never prints, mails or bills them.</p>
                 )}
                 {errors.mailing && <p className="text-sm text-red-700">{errors.mailing}</p>}
 

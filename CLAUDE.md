@@ -11,7 +11,7 @@ It Up Marketing (brand Sump Pump Gurus first). v1 is **New Jersey only**, on
 free state parcel data.
 
 Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-closeout.md`) · 02 map + Target Areas ·
-03 suppression + approval · 04 Lob sending · 05 Joby connector + attribution.
+03 suppression + approval · 04 Lob sending (part 1 built) · 05 Joby connector + attribution.
 
 ## Owner's working rule (2026-11-30)
 
@@ -214,6 +214,42 @@ Plan and assumptions in `docs/relay-03-plan.md`.
   status, history and the allowed actions; the map preview colours blocked
   homes violet; the CSV has `status` + `status_detail`.
 
+## Sending through Lob (relay 04)
+
+Plan, prices and decisions in `docs/relay-04-plan.md`.
+
+- **Owner decisions (2026-12-01):** sizes 4x6 / 6x9 / 6x11 chosen per mailing
+  (via the design); **USPS First Class only**; Lob **Developer** plan ($0/mo,
+  revisit with volume); **every address checked with Lob before every
+  mailing**. One key `LOB_API_KEY` (`test_` = rendered, never printed/mailed/
+  billed; `live_` = real). Prices for the estimate: `config/piu.php` `lob.prices`.
+- `App\Lob\LobClient`: Basic auth (key as username), `Idempotency-Key` per
+  recipient on postcard create, the key never in logs/errors (`LobException`
+  carries Lob's message + status; `transient` = retry).
+- `postcard_designs` (page `/designs`, Office manages): brand + size + front +
+  back, each a Lob template ID `tmpl_…` or an https PDF/image URL. Return
+  address lives in the artwork (Lob doesn't need one for postcards).
+- `App\Mailing\MailingPlanner`: Office, approved area, brand's active design,
+  mail date today..+60 days. Shows the cost first (`estimate`). Creating a
+  mailing (`{AREA}-S{n}`, area row locked) **books** the homes eligible on the
+  mail date into `mailing_recipients` (status `pending`), so the cap blocks
+  double-booking at once. Cancel only before it goes to Lob.
+- Lob's Developer plan **can't schedule** (`send_date`), so the app holds a
+  mailing; `piu:dispatch-mailings` (hourly) or creation-for-today dispatches
+  `SendMailing` → one `SendPostcard` per home (recipient id only): Lob US
+  verification → live: undeliverable = not mailed, else Lob's standardized
+  address + postal city + ZIP+4; test mode: simulated answers never block, our
+  own address is used → create postcard ("Current Resident", First Class,
+  `use_type: marketing`). Transient Lob errors retry (30s..30min), others mark
+  the home `failed` with Lob's message. Mailing ends `sent` when nothing is pending.
+- Recipient statuses: pending / submitted / undeliverable / failed /
+  cancelled; **undeliverable, failed and cancelled don't count toward the cap**.
+- `php artisan piu:check-lob [--proof=DESIGN_ID]`: key + mode, an address
+  check, every design's Lob templates; `--proof` renders a test-mode postcard
+  and prints Lob's preview link (refused with a live key).
+- Not yet (relay 04 part 2): delivery tracking via Lob webhooks
+  (`LOB_WEBHOOK_SECRET`), returned mail, cancelling inside Lob's window.
+
 ## Laravel Cloud notes
 
 - Queue and cache run on the **database** driver in production (no Redis
@@ -288,6 +324,8 @@ php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes
 php artisan piu:status                 # PostGIS, scheduler heartbeat, queue, counties, freshness
 php artisan piu:reset-password you@example.com
 php artisan piu:check-google-maps      # Google maps + address search end to end (names the setting to fix)
+php artisan piu:check-lob [--proof=DESIGN_ID]   # Lob key, address check, design templates (+ test proof)
+php artisan piu:dispatch-mailings      # hourly: hand mailings due today to Lob
 
 ./vendor/bin/pest
 ./vendor/bin/pint

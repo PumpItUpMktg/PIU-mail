@@ -35,6 +35,10 @@ live in `config/piu.php` (`lob.prices`) so they can be updated without code.
   results, so test mode never marks a home undeliverable from a simulation.
 - Lob does not need a return address for postcards: it is part of the design.
 
+## Status
+
+Part 1 built (PR #15). Part 2 (tracking) below.
+
 ## What gets built
 
 | Piece | Where |
