@@ -1,4 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
 import Layout from '../../components/Layout';
 
 type Mailing = {
@@ -13,6 +14,7 @@ type Mailing = {
     estimated_cost: number | null;
     area: { id: string; name: string };
     can_cancel: boolean;
+    live: boolean;
 };
 type Row = {
     status: string;
@@ -40,6 +42,12 @@ const HOME: Record<string, { label: string; cls: string }> = {
 type Props = { mailing: Mailing; counts: Record<string, number>; tracking: Record<string, number>; trackingLabels: Record<string, string>; rows: Row[] };
 
 export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows }: Props) {
+    // While the mailing is going to Lob, refresh every 5 seconds; stops by itself when done.
+    useEffect(() => {
+        if (!mailing.live) return;
+        const t = window.setInterval(() => router.reload({ only: ['mailing', 'counts', 'tracking', 'rows'] }), 5000);
+        return () => window.clearInterval(t);
+    }, [mailing.live]);
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const n = (k: string) => counts[k] ?? 0;
 
@@ -70,6 +78,12 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                         </button>
                     )}
                 </div>
+                {mailing.live && (
+                    <p className="flex items-center gap-2 rounded bg-sky-50 px-3 py-2 text-sm text-sky-900">
+                        <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+                        Sending to Lob: this page updates by itself.
+                    </p>
+                )}
                 {mailing.test_mode && (
                     <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">TEST MODE: Lob renders these postcards but never prints, mails or bills them.</p>
                 )}

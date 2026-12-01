@@ -266,3 +266,17 @@ test('piu:check-lob: a wrong key is named plainly, and a live key never makes a 
     Http::fake(['api.lob.com/*' => Http::response(['deliverability' => 'deliverable', 'components' => []])]);
     $this->artisan('piu:check-lob', ['--proof' => $this->design->id])->expectsOutputToContain('only made with a TEST key')->assertFailed();
 });
+
+test('mailing page live flag: future = off, due today = on, sending = on, sent = off', function () {
+    Queue::fake();
+    $m = app(MailingPlanner::class)->create($this->office, $this->area, $this->design, CarbonImmutable::parse('2026-12-10'));
+    $live = fn () => $this->actingAs($this->office)->get("/mailings/{$m->id}")->viewData('page')['props']['mailing']['live'];
+
+    expect($live())->toBeFalse();
+    $m->update(['mail_date' => '2026-12-01']);
+    expect($live())->toBeTrue();
+    $m->update(['status' => MailingStatus::Sending]);
+    expect($live())->toBeTrue();
+    $m->update(['status' => MailingStatus::Sent]);
+    expect($live())->toBeFalse();
+});

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MailingStatus;
 use App\Lob\LobTracking;
 use App\Mailing\MailingPlanner;
 use App\Models\Mailing;
@@ -60,6 +61,10 @@ class MailingController extends Controller
                 'brand' => $mailing->brand?->name, 'estimated_cost' => $mailing->estimated_cost,
                 'area' => ['id' => $area->id, 'name' => $area->name],
                 'can_cancel' => $request->user()->can('mail', $area) && $mailing->dispatched_at === null && $mailing->status->value === 'scheduled',
+                // The page refreshes itself while Lob work is under way (or due now).
+                'live' => $mailing->status === MailingStatus::Sending
+                    || ($mailing->status === MailingStatus::Scheduled
+                        && $mailing->mail_date?->toDateString() <= now(config('piu.timezone'))->toDateString()),
             ],
             'counts' => $rows->countBy('status'),
             'tracking' => $rows->whereNotNull('tracking_status')->countBy('tracking_status'),
