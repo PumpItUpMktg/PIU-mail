@@ -229,6 +229,17 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
 - `postcard_designs` (page `/designs`, Office manages): brand + size + front +
   back, each a Lob template ID `tmpl_…` or an https PDF/image URL. Return
   address lives in the artwork (Lob doesn't need one for postcards).
+- **Starter design** (`kind = starter`, fields in `postcard_designs.starter`):
+  `App\Postcards\StarterDesign` renders print-ready HTML for Lob from the brand
+  (name, colour, return address) + headline / offer / back text / CTA / phone /
+  website / optional https photo, at the size with 1/8" bleed (4x6 6.25x4.25,
+  6x9 9.25x6.25, 6x11 11.25x6.25 in). Back: content on the left; the right
+  3.6" (4x6) / 4.6" (6x9, 6x11) stays blank for Lob's address block + postage
+  (a generous margin, not Lob's exact spec: confirm with a test proof). All
+  text HTML-escaped; Helvetica/Arial; under Lob's 10,000-char HTML limit at
+  max field lengths. `{street}` → Lob merge variable `{{street}}`, sent per
+  home as `merge_variables.street` (site street without house number, title
+  case). Live preview on /designs (`/designs/preview`, `/designs/{id}/preview`).
 - `App\Mailing\MailingPlanner`: Office, approved area, brand's active design,
   mail date today..+60 days. Shows the cost first (`estimate`). Creating a
   mailing (`{AREA}-S{n}`, area row locked) **books** the homes eligible on the
