@@ -266,3 +266,11 @@ test('admin: a super admin saves the Joby key (encrypted, never shown back), the
         ->fillForm(['name' => 'Acme Renamed'])->call('save')->assertHasNoFormErrors();
     expect($t->fresh()->jobyKey())->toBe('joby_live_NEWKEY');
 });
+
+test('the state may come as NJ, N.J. or New Jersey', function () {
+    expect(JobySync::state('NJ'))->toBe('NJ')
+        ->and(JobySync::state('N.J.'))->toBe('NJ')
+        ->and(JobySync::state(' new jersey '))->toBe('NJ')
+        ->and(JobySync::state('PA'))->toBe('PA')
+        ->and(JobySync::state(null))->toBeNull();
+});

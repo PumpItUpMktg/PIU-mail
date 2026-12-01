@@ -102,7 +102,7 @@ final class JobySync
             'address' => $lead['address'] ?? null,
             'unit' => $lead['unit'] ?? null,
             'city' => $lead['city'] ?? null,
-            'state' => isset($lead['state']) ? strtoupper(trim((string) $lead['state'])) : null,
+            'state' => self::state($lead['state'] ?? null),
             'postal_code' => isset($lead['postal_code']) ? substr(trim((string) $lead['postal_code']), 0, 10) : null,
             'lead_at' => self::time($lead['lead_datetime'] ?? null),
             'joby_created_at' => self::time($lead['created_at'] ?? null),
@@ -191,6 +191,14 @@ final class JobySync
     {
         $money = $client->invoiceTotals($job->joby_lead_id);
         $job->forceFill(['invoiced' => $money['invoiced'], 'revenue' => $money['paid'], 'updated_at' => now()])->save();
+    }
+
+    /** "NJ", "nj", "N.J." and "New Jersey" are all New Jersey (Joby's state field is free text). */
+    public static function state(mixed $value): ?string
+    {
+        $v = strtoupper(trim((string) preg_replace('/[^A-Za-z ]/', '', (string) $value)));
+
+        return $v === '' ? null : ($v === 'NEW JERSEY' ? 'NJ' : mb_substr($v, 0, 8));
     }
 
     private static function time(mixed $value): ?CarbonImmutable
