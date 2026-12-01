@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MailingStatus;
+use App\Enums\PostcardSize;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
@@ -18,13 +19,26 @@ class Mailing extends Model
 
     protected function casts(): array
     {
-        return ['status' => MailingStatus::class, 'mail_date' => 'date', 'sequence' => 'integer'];
+        return ['status' => MailingStatus::class, 'mail_date' => 'date', 'sequence' => 'integer', 'test_mode' => 'boolean',
+            'estimated_cost' => 'float', 'size' => PostcardSize::class, 'dispatched_at' => 'datetime', 'completed_at' => 'datetime', 'cancelled_at' => 'datetime'];
     }
 
     /** @return BelongsTo<TargetArea, $this> */
     public function targetArea(): BelongsTo
     {
         return $this->belongsTo(TargetArea::class);
+    }
+
+    /** @return BelongsTo<PostcardDesign, $this> */
+    public function design(): BelongsTo
+    {
+        return $this->belongsTo(PostcardDesign::class, 'postcard_design_id');
+    }
+
+    /** @return BelongsTo<Brand, $this> */
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
     }
 
     /** @return HasMany<MailingRecipient, $this> */

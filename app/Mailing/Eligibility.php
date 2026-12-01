@@ -3,6 +3,7 @@
 namespace App\Mailing;
 
 use App\Enums\MailingStatus;
+use App\Models\MailingRecipient;
 use App\Models\Parcel;
 use App\Models\Suppression;
 use App\Models\TargetArea;
@@ -88,6 +89,7 @@ final class Eligibility
             ->where('r.tenant_id', $tenantId)
             ->whereIn('r.parcel_id', $ids)
             ->whereIn('m.status', MailingStatus::countsTowardCap())
+            ->whereNotIn('r.status', MailingRecipient::NOT_MAILED) // never mailed: doesn't count
             ->where('r.mail_date', '>', $mailDate->subDays($capDays)->toDateString())
             ->where('r.mail_date', '<', $mailDate->addDays($capDays)->toDateString())
             ->orderBy('r.mail_date')
