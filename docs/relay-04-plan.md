@@ -29,7 +29,7 @@ live in `config/piu.php` (`lob.prices`) so they can be updated without code.
 ## Facts that shaped the design
 
 - Lob's **Developer plan can't schedule** (`send_date`), so the app holds a
-  mailing until its mail date and a daily scheduled command hands it to Lob.
+  mailing until its mail date and an hourly scheduled command hands it to Lob.
 - **Test mode** (`test_` key): postcards are created and rendered (proof PDF)
   but never printed, mailed or billed; address checks return simulated
   results, so test mode never marks a home undeliverable from a simulation.
@@ -43,11 +43,11 @@ Part 1 built (PR #15). Part 2 (tracking) below.
 
 | Piece | Where |
 | ----- | ----- |
-| Lob HTTP client (verify, create postcard, cancel), idempotent, key never logged | `App\Lob\LobClient` |
+| Lob HTTP client (verify, create postcard, fetch template), idempotent, key never logged | `App\Lob\LobClient` |
 | Postcard designs per brand (size + Lob template IDs or https PDF/PNG URLs) | `postcard_designs`, page `/designs` |
 | Create / cancel a mailing; recipients frozen from eligible homes | `App\Mailing\MailingPlanner`, area detail page |
 | Sending: verify then create postcard, one job per home | `SendMailing`, `SendPostcard` jobs |
-| Daily hand-off of due mailings | `piu:dispatch-mailings` (scheduled) |
+| Hourly hand-off of due mailings | `piu:dispatch-mailings` (scheduled) |
 | End-to-end key check | `piu:check-lob` |
 
 ## Rules
