@@ -22,6 +22,7 @@ export default function Layout({ children, full = false }: { children: ReactNode
                 <nav className="flex gap-1">
                     {nav('/', 'New Target Area')}
                     {nav('/target-areas', 'Target Areas')}
+                    {nav('/joby', 'Joby jobs')}
                     {nav('/suppressions', 'Do not mail')}
                     {nav('/designs', 'Postcards')}
                 </nav>

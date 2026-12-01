@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\MailingStatus;
 use App\Lob\LobTracking;
 use App\Mailing\MailingPlanner;
+use App\Models\JobyJob;
 use App\Models\Mailing;
 use App\Models\MailingRecipient;
 use App\Models\PostcardDesign;
@@ -68,6 +69,12 @@ class MailingController extends Controller
             ],
             'counts' => $rows->countBy('status'),
             'tracking' => $rows->whereNotNull('tracking_status')->countBy('tracking_status'),
+            'results' => (function () use ($mailing) {
+                $jobs = JobyJob::query()->where('mailing_id', $mailing->id)->get(['status', 'revenue', 'invoiced']);
+
+                return ['leads' => $jobs->count(), 'done' => $jobs->where('status', config('piu.joby.done_status'))->count(),
+                    'invoiced' => round((float) $jobs->sum('invoiced'), 2), 'revenue' => round((float) $jobs->sum('revenue'), 2)];
+            })(),
             'trackingLabels' => LobTracking::LABELS,
             'rows' => $rows,
         ]);
