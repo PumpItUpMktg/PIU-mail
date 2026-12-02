@@ -117,7 +117,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         </td>
                                         <td className="hidden px-3 py-2 sm:table-cell">{j.done_at}</td>
                                         <td className="space-x-3 px-3 py-2 text-right whitespace-nowrap">
-                                            <Link href={j.matched ? `/?joby=${j.id}` : '/'} className="rounded bg-slate-900 px-3 py-1.5 text-xs text-white">
+                                            <Link href={j.matched ? `/new?joby=${j.id}` : '/new'} className="rounded bg-slate-900 px-3 py-1.5 text-xs text-white">
                                                 Create Target Area
                                             </Link>
                                             <button onClick={() => router.post(`/joby/${j.id}/dismiss`, {}, { preserveScroll: true })} className="text-xs text-slate-500 underline">
@@ -271,7 +271,7 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                             Target Area
                                         </Link>
                                     ) : j.can_target && !j.hidden ? (
-                                        <Link href={j.matched ? `/?joby=${j.id}` : '/'} className="rounded bg-slate-900 px-2 py-1 text-white">
+                                        <Link href={j.matched ? `/new?joby=${j.id}` : '/new'} className="rounded bg-slate-900 px-2 py-1 text-white">
                                             Create Target Area
                                         </Link>
                                     ) : null}

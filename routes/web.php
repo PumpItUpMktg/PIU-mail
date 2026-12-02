@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\JobyController;
 use App\Http\Controllers\LobWebhookController;
 use App\Http\Controllers\MailingController;
@@ -26,7 +27,8 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
 
-    Route::get('/', [TargetAreaController::class, 'map'])->name('map');
+    Route::get('/', DashboardController::class)->name('dashboard');
+    Route::get('/new', [TargetAreaController::class, 'map'])->name('map');
 
     Route::get('/target-areas', [TargetAreaController::class, 'index'])->name('target-areas.index');
     Route::post('/target-areas', [TargetAreaController::class, 'store'])->name('target-areas.store');

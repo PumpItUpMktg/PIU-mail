@@ -53,7 +53,7 @@ test('guests are sent to the login page; the login works and is rate-limited', f
 test('the map page lists only the user\'s own brands', function () {
     app(CurrentTenant::class)->withoutScope(fn () => Brand::factory()->create()); // another company
 
-    $this->actingAs($this->tech)->get('/')->assertInertia(fn (Assert $p) => $p->component('Map')
+    $this->actingAs($this->tech)->get('/new')->assertInertia(fn (Assert $p) => $p->component('Map')
         ->where('brands', [['id' => $this->brand->id, 'name' => $this->brand->name]])
         ->where('defaults.radius_m', 800)
         ->where('canCreate', true)

@@ -161,7 +161,13 @@ Backend in `app/TargetAreas/`; plan and status in `docs/relay-02-plan.md`.
 - `TargetAreaPolicy`: tech creates and edits own drafts; office also edits the
   subdivision, approves (relay 03) and deletes drafts; super admin everything.
 - **App** (Inertia, session login at `/login`, every route behind `auth`):
-  `/` is the create map (pick a home by click / address / GPS, live
+  `/` is the **Dashboard** (`DashboardController`, landing page after login,
+  owner decision 2026-12-02): Office sees jobs ready to target, areas awaiting
+  approval, drafts, scheduled mailings, postcards sent (30 d), leads + paid from
+  postcards (90 d); a tech sees only their own jobs/areas plus drafts Office
+  sent back (with the reason). `/?joby=` redirects to `/new?joby=`. Super
+  admins get an **Administration** link (top right) to `/admin`.
+  `/new` is the create map (pick a home by click / address / GPS, live
   lookalike preview with sliders, click homes to remove/add, save draft);
   `/target-areas` list; `/target-areas/{id}` detail (map, homes, rename for
   Office, notes, delete, CSV of "Current Resident" + address). Map JSON lives
@@ -318,7 +324,7 @@ data migration + TenantSeeder; per-service-type rules optional).
   → `attribution=ad_source`. Attributed jobs keep `invoiced` / `revenue`
   (paid = total − remaining) fresh (seen jobs + 100 stalest per run).
 - UI: `/joby` "Joby jobs" (tenant-scoped): **Ready to target** (Done, NJ, not
-  used/hidden) with "Create Target Area" → `/?joby={id}` opens the map with the
+  used/hidden) with "Create Target Area" → `/new?joby={id}` opens the map with the
   home + brand picked; saving creates `seed_type=joby`, `joby_job_id=<Joby lead
   id>` and links the job; **From postcards** tab with revenue. Mailing page
   shows leads / paid / invoiced and revenue ÷ postcard cost.
@@ -326,7 +332,7 @@ data migration + TenantSeeder; per-service-type rules optional).
   assigned to them (`JobyJob::scopeVisibleTo`: `joby_jobs.field_workers`
   jsonb `[{id, first}]`, primary first, contains `users.joby_field_worker_id`;
   primary or helper). An unlinked tech sees none. Applies to every tab, hide /
-  unhide and `/?joby=`. Nav says "My jobs" for techs. **Team page** `/team`
+  unhide and `/new?joby=`. Nav says "My jobs" for techs. **Team page** `/team`
   (`TeamController`, Office only; super admin uses /admin > Users, which has the
   same link field): add a tech (name, email, password >= 12, Joby field worker
   picked from workers seen on the company's jobs, `JobyJob::knownFieldWorkers`),
