@@ -82,7 +82,7 @@ test('the map and detail pages pass the Google basemaps to the browser', functio
     fakeGoogle();
     $user = User::factory()->superAdmin()->create();
 
-    $this->actingAs($user)->get('/')->assertInertia(fn (Assert $p) => $p->component('Map')
+    $this->actingAs($user)->get('/new')->assertInertia(fn (Assert $p) => $p->component('Map')
         ->where('basemaps.roadmap.session', 'ROADMAP-TOKEN')
         ->where('basemaps.satellite.session', 'SATELLITE-TOKEN')
         ->where('addressAutocomplete', true)

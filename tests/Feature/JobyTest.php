@@ -198,7 +198,7 @@ test('Joby jobs page: the inbox lists finished NJ jobs; one click opens the map 
     $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->component('Joby/Index')
         ->where('inbox.0.id', $job->id)->where('inbox.0.matched', true)->where('inbox.0.job_type', 'Sump Pump Install'));
 
-    $this->actingAs($this->office)->get("/?joby={$job->id}")->assertInertia(fn (Assert $p) => $p->component('Map')
+    $this->actingAs($this->office)->get("/new?joby={$job->id}")->assertInertia(fn (Assert $p) => $p->component('Map')
         ->where('start.feature.id', $this->home->id)->where('start.brand_id', $this->spg->id)->where('start.joby_job_id', $job->id));
 
     $this->actingAs($this->office)->post('/target-areas', ['brand_id' => $this->spg->id, 'parcel_id' => $this->home->id, 'joby_job_id' => $job->id])->assertRedirect();
@@ -314,7 +314,7 @@ test('the field tech FIRST name only is kept (owner-approved exception) and show
 
     $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->where('inbox.0.tech', 'Mike'));
     $this->actingAs($this->office)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('all.data', fn ($rows) => collect($rows)->pluck('tech')->sort()->values()->all() === [null, 'Mike']));
-    $this->actingAs($this->office)->get("/?joby={$a->id}")->assertInertia(fn (Assert $p) => $p->where('start.label', fn ($l) => str_contains($l, 'tech Mike')));
+    $this->actingAs($this->office)->get("/new?joby={$a->id}")->assertInertia(fn (Assert $p) => $p->where('start.label', fn ($l) => str_contains($l, 'tech Mike')));
 });
 
 test('piu:sync-joby --full re-reads the whole window (fills new fields on old jobs)', function () {
@@ -346,7 +346,7 @@ test('techs see only the Joby jobs assigned to them (primary or helper); unlinke
 
     $anaOnly = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_ana')->first();
     $this->actingAs($mike)->post("/joby/{$anaOnly->id}/dismiss")->assertNotFound();
-    $this->actingAs($mike)->get("/?joby={$anaOnly->id}")->assertInertia(fn (Assert $p) => $p->where('start', null));
+    $this->actingAs($mike)->get("/new?joby={$anaOnly->id}")->assertInertia(fn (Assert $p) => $p->where('start', null));
 
     $unlinked = User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => Role::Tech]);
     $this->actingAs($unlinked)->get('/joby?tab=all')->assertInertia(fn (Assert $p) => $p->where('counts.all', 0)->where('techUnlinked', true));
@@ -386,4 +386,34 @@ test('Team page: Office adds a tech linked to a Joby field worker, edits, switch
     $outsider = User::factory()->create(['tenant_id' => Tenant::factory()->create()->id, 'role' => Role::Office]);
     $this->actingAs($outsider)->patch("/team/{$tech->id}", ['active' => false])->assertNotFound();
     $this->actingAs($this->office)->patch("/team/{$this->office->id}", ['active' => false])->assertNotFound();
+});
+
+test('dashboard: everyone lands on it after login; Office sees approvals, techs only their own; super admins get the Administration link', function () {
+    fakeJoby([[jobyLead(['id' => 'lead_mike', 'primary_field_worker_id' => MIKE, 'field_workers' => [['id' => MIKE, 'name' => 'Mike Smith']]]), jobyLead(['id' => 'lead_other'])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $mike = User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => Role::Tech, 'joby_field_worker_id' => MIKE, 'name' => 'Mike Smith', 'password' => 'long-enough-pass']);
+
+    $this->post('/login', ['email' => $mike->email, 'password' => 'long-enough-pass'])->assertRedirect('/');
+    $this->get('/')->assertInertia(fn (Assert $p) => $p->component('Dashboard')->where('isTech', true)->where('firstName', 'Mike')
+        ->where('stats.jobs', 1)->has('jobs', 1)->where('stats.upcoming', null)->has('mailings', 0)->where('auth.isSuperAdmin', false));
+
+    $this->actingAs($this->office)->get('/')->assertInertia(fn (Assert $p) => $p->component('Dashboard')->where('isTech', false)->where('stats.jobs', 2));
+
+    // a tech's own area shows for them; Office sees it once submitted; Office sending it back shows the reason to the tech
+    $job = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_mike')->first();
+    $this->actingAs($mike)->post('/target-areas', ['brand_id' => $this->spg->id, 'parcel_id' => $this->home->id, 'joby_job_id' => $job->id])->assertRedirect();
+    $area = TargetArea::withoutGlobalScopes()->latest()->firstOrFail();
+    $this->actingAs($mike)->get('/')->assertInertia(fn (Assert $p) => $p->where('stats.drafts', 1)->where('areas.0.id', $area->id)->where('stats.jobs', 0));
+    $this->actingAs($this->office)->get('/')->assertInertia(fn (Assert $p) => $p->has('areas', 0));
+    $this->actingAs($mike)->post("/target-areas/{$area->id}/homes", ['parcel_id' => makeParcel(40.8601, -74.4201)->id, 'included' => true])->assertRedirect();
+    $this->actingAs($mike)->post("/target-areas/{$area->id}/submit")->assertSessionHasNoErrors();
+    $this->actingAs($this->office)->get('/')->assertInertia(fn (Assert $p) => $p->where('stats.pending', 1)->where('areas.0.id', $area->id));
+    $this->actingAs($this->office)->post("/target-areas/{$area->id}/send-back", ['note' => 'Drop the condos'])->assertRedirect();
+    $this->actingAs($mike)->get('/')->assertInertia(fn (Assert $p) => $p->where('sentBack.0.reason', 'Drop the condos'));
+
+    // old "/?joby=" links still open the map
+    $this->actingAs($this->office)->get('/?joby=abc')->assertRedirect('/new?joby=abc');
+
+    $admin = User::factory()->create(['tenant_id' => null, 'role' => Role::SuperAdmin]);
+    $this->actingAs($admin)->get('/')->assertInertia(fn (Assert $p) => $p->component('Dashboard')->where('auth.isSuperAdmin', true));
 });

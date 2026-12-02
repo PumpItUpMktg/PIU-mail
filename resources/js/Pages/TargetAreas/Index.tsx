@@ -12,7 +12,7 @@ export default function Index({ areas }: { areas: Row[] }) {
             <main className="mx-auto max-w-5xl p-4">
                 <div className="mb-4 flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Target Areas</h1>
-                    <Link href="/" className="rounded bg-slate-900 px-3 py-2 text-sm text-white">
+                    <Link href="/new" className="rounded bg-slate-900 px-3 py-2 text-sm text-white">
                         New Target Area
                     </Link>
                 </div>

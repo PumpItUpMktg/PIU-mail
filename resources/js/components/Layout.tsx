@@ -20,7 +20,8 @@ export default function Layout({ children, full = false }: { children: ReactNode
             <header className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-slate-900 px-4 py-2">
                 <span className="font-semibold text-white">PIU-mail</span>
                 <nav className="flex flex-wrap gap-1">
-                    {nav('/', 'New Target Area')}
+                    {nav('/', 'Dashboard')}
+                    {nav('/new', 'New Target Area')}
                     {nav('/target-areas', 'Target Areas')}
                     {nav('/joby', auth?.isTech ? 'My jobs' : 'Joby jobs')}
                     {nav('/suppressions', 'Do not mail')}
@@ -33,6 +34,11 @@ export default function Layout({ children, full = false }: { children: ReactNode
                             {auth.name} · {auth.role}
                             {auth.company ? ` · ${auth.company}` : ''}
                         </span>
+                        {auth.isSuperAdmin && (
+                            <a href="/admin" className="rounded border border-white/30 px-2 py-1 text-white hover:bg-white/10">
+                                Administration
+                            </a>
+                        )}
                         <button onClick={() => router.post('/logout')} className="text-slate-300 hover:text-white">
                             Sign out
                         </button>
