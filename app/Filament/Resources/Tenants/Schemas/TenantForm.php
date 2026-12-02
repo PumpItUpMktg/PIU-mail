@@ -16,7 +16,7 @@ class TenantForm
     public static function configure(Schema $schema): Schema
     {
         $brands = fn (?Tenant $record) => $record
-            ? Brand::withoutGlobalScopes()->where('tenant_id', $record->id)->orderBy('name')->pluck('name', 'id')->all()
+            ? Brand::withoutGlobalScopes()->active()->where('tenant_id', $record->id)->orderBy('name')->pluck('name', 'id')->all()
             : [];
 
         return $schema

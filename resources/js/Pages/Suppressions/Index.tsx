@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
+import { useShowBrands } from '../../lib/brands';
 
 type Row = {
     id: string;
@@ -28,6 +29,7 @@ type Props = {
 
 export default function Suppressions({ rows, q, reasons, brands, needsCompany, companies }: Props) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
+    const showBrands = useShowBrands();
     const [search, setSearch] = useState(q);
     const add = useForm({ street: '', zip: '', reason: 'do_not_mail', brand_id: '', note: '', expires_on: '', tenant_id: companies[0]?.id ?? '' });
     const upload = useForm<{ file: File | null; brand_id: string; tenant_id: string }>({ file: null, brand_id: '', tenant_id: companies[0]?.id ?? '' });
@@ -55,7 +57,8 @@ export default function Suppressions({ rows, q, reasons, brands, needsCompany, c
                 </select>
             </label>
         );
-    const brandPicker = (value: string, set: (v: string) => void) => (
+    const brandPicker = (value: string, set: (v: string) => void) =>
+        brands.length > 1 && (
         <label className="block text-sm">
             <span className="text-slate-700">Applies to</span>
             <select value={value} onChange={(e) => set(e.target.value)} className={`mt-1 ${input}`}>
@@ -75,7 +78,7 @@ export default function Suppressions({ rows, q, reasons, brands, needsCompany, c
             <main className="mx-auto max-w-6xl space-y-4 p-4">
                 <div>
                     <h1 className="text-xl font-semibold text-slate-900">Do-not-mail list</h1>
-                    <p className="text-sm text-slate-600">Homes your company never mails, for every brand unless limited to one. Anyone can add; Office can remove.</p>
+                    <p className="text-sm text-slate-600">Homes your company never mails{showBrands ? ', for every brand unless limited to one' : ''}. Anyone can add; Office can remove.</p>
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2">
@@ -148,7 +151,7 @@ export default function Suppressions({ rows, q, reasons, brands, needsCompany, c
                                 <tr>
                                     <th className="px-3 py-2">Address</th>
                                     <th className="px-3 py-2">Reason</th>
-                                    <th className="hidden px-3 py-2 md:table-cell">Applies to</th>
+                                    {showBrands && <th className="hidden px-3 py-2 md:table-cell">Applies to</th>}
                                     <th className="hidden px-3 py-2 md:table-cell">Added</th>
                                     <th className="px-3 py-2"></th>
                                 </tr>
@@ -172,7 +175,7 @@ export default function Suppressions({ rows, q, reasons, brands, needsCompany, c
                                             {r.note && <div className="text-xs text-slate-500">{r.note}</div>}
                                             {r.expires_on && <div className="text-xs text-slate-500">{r.expired ? 'Expired' : 'Until'} {r.expires_on}</div>}
                                         </td>
-                                        <td className="hidden px-3 py-2 md:table-cell">{r.brand}</td>
+                                        {showBrands && <td className="hidden px-3 py-2 md:table-cell">{r.brand}</td>}
                                         <td className="hidden px-3 py-2 md:table-cell">
                                             {r.added_on} · {r.added_by ?? '—'}
                                             {r.source === 'csv' && ' (CSV)'}

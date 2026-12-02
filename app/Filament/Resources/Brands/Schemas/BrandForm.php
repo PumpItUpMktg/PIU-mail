@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Brands\Schemas;
 
 use Filament\Forms\Components\ColorPicker;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -21,6 +22,7 @@ class BrandForm
             TextInput::make('phone')->tel(),
             TextInput::make('website_url')->url(),
             Textarea::make('return_address')->rows(3),
+            DateTimePicker::make('archived_at')->label('Archived at')->helperText('Archived brands leave every picker. A company with one active brand sees no brands in the app. Clear to bring it back.'),
         ]);
     }
 }

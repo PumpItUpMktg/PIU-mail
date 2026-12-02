@@ -1,4 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
+import { useShowBrands } from '../../lib/brands';
 import { useEffect, useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
 import PostcardPreview from '../../components/PostcardPreview';
@@ -18,6 +19,7 @@ type Preview = { front: string; back: string; inches: [number, number] };
 const input = 'mt-1 w-full rounded border border-slate-300 px-3 py-2 text-sm';
 
 export default function Designs({ designs, brands, sizes, canManage, sample_street }: Props) {
+    const showBrands = useShowBrands();
     const [mode, setMode] = useState<'starter' | 'artwork'>('starter');
     const [viewing, setViewing] = useState<{ name: string; preview: Preview } | null>(null);
 
@@ -29,7 +31,7 @@ export default function Designs({ designs, brands, sizes, canManage, sample_stre
             <main className="mx-auto max-w-6xl space-y-4 p-4">
                 <div>
                     <h1 className="text-xl font-semibold text-slate-900">Postcard designs</h1>
-                    <p className="text-sm text-slate-600">Each design is one brand's postcard at one size. Lob prints "Current Resident" and the address on the back.</p>
+                    <p className="text-sm text-slate-600">Each design is one postcard at one size. Lob prints "Current Resident" and the address on the back.</p>
                 </div>
 
                 {canManage && (
@@ -65,7 +67,7 @@ export default function Designs({ designs, brands, sizes, canManage, sample_stre
                         <thead className="bg-slate-50 text-slate-600">
                             <tr>
                                 <th className="px-3 py-2">Design</th>
-                                <th className="px-3 py-2">Brand</th>
+                                {showBrands && <th className="px-3 py-2">Brand</th>}
                                 <th className="px-3 py-2">Size</th>
                                 <th className="hidden px-3 py-2 md:table-cell">Artwork</th>
                                 <th className="px-3 py-2"></th>
@@ -85,7 +87,7 @@ export default function Designs({ designs, brands, sizes, canManage, sample_stre
                                         {d.name}
                                         <div className="font-mono text-[10px] text-slate-400">{d.id}</div>
                                     </td>
-                                    <td className="px-3 py-2">{d.brand}</td>
+                                    {showBrands && <td className="px-3 py-2">{d.brand}</td>}
                                     <td className="px-3 py-2">{d.size.replace('x', '×')}</td>
                                     <td className="hidden max-w-xs truncate px-3 py-2 text-xs md:table-cell">
                                         {d.kind === 'starter' ? (
@@ -173,16 +175,18 @@ function StarterForm({ brands, sizes, sampleStreet }: { brands: BrandOption[]; s
         <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[22rem_1fr]">
             <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
-                    <label className="block text-sm">
-                        <span className="text-slate-700">Brand</span>
-                        <select value={form.data.brand_id} onChange={(e) => form.setData('brand_id', e.target.value)} className={input}>
-                            {brands.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                    {b.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    {brands.length > 1 && (
+                        <label className="block text-sm">
+                            <span className="text-slate-700">Brand</span>
+                            <select value={form.data.brand_id} onChange={(e) => form.setData('brand_id', e.target.value)} className={input}>
+                                {brands.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                        {b.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
                     <label className="block text-sm">
                         <span className="text-slate-700">Size</span>
                         <select value={form.data.size} onChange={(e) => form.setData('size', e.target.value)} className={input}>
@@ -243,16 +247,18 @@ function ArtworkForm({ brands, sizes }: { brands: BrandOption[]; sizes: Props['s
                 Front and back are a Lob template ID (<code>tmpl_…</code>, made in Lob's template editor) or an https link to a PDF or image at the size with bleed. Put the return address in
                 the artwork and keep Lob's address area on the back clear.
             </p>
-            <label className="block text-sm">
-                <span className="text-slate-700">Brand</span>
-                <select value={form.data.brand_id} onChange={(e) => form.setData('brand_id', e.target.value)} className={input}>
-                    {brands.map((b) => (
-                        <option key={b.id} value={b.id}>
-                            {b.name}
-                        </option>
-                    ))}
-                </select>
-            </label>
+            {brands.length > 1 && (
+                <label className="block text-sm">
+                    <span className="text-slate-700">Brand</span>
+                    <select value={form.data.brand_id} onChange={(e) => form.setData('brand_id', e.target.value)} className={input}>
+                        {brands.map((b) => (
+                            <option key={b.id} value={b.id}>
+                                {b.name}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
             <label className="block text-sm">
                 <span className="text-slate-700">Size</span>
                 <select value={form.data.size} onChange={(e) => form.setData('size', e.target.value)} className={input}>

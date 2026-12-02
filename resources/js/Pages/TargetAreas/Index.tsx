@@ -1,4 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
+import { useShowBrands } from '../../lib/brands';
 import Layout from '../../components/Layout';
 
 type Row = { id: string; name: string; status: string; brand: string | null; creator: string | null; homes: number; created_at: string | null };
@@ -6,6 +7,7 @@ type Row = { id: string; name: string; status: string; brand: string | null; cre
 const STATUS: Record<string, string> = { draft: 'Draft', pending_approval: 'Awaiting approval', approved: 'Approved', archived: 'Archived' };
 
 export default function Index({ areas }: { areas: Row[] }) {
+    const showBrands = useShowBrands();
     return (
         <Layout>
             <Head title="Target Areas" />
@@ -24,7 +26,7 @@ export default function Index({ areas }: { areas: Row[] }) {
                             <thead className="bg-slate-50 text-slate-600">
                                 <tr>
                                     <th className="px-3 py-2">Name</th>
-                                    <th className="px-3 py-2">Brand</th>
+                                    {showBrands && <th className="px-3 py-2">Brand</th>}
                                     <th className="px-3 py-2 text-right">Homes</th>
                                     <th className="px-3 py-2">Status</th>
                                     <th className="hidden px-3 py-2 sm:table-cell">Created by</th>
@@ -39,7 +41,7 @@ export default function Index({ areas }: { areas: Row[] }) {
                                                 {a.name}
                                             </Link>
                                         </td>
-                                        <td className="px-3 py-2">{a.brand}</td>
+                                        {showBrands && <td className="px-3 py-2">{a.brand}</td>}
                                         <td className="px-3 py-2 text-right tabular-nums">{a.homes}</td>
                                         <td className="px-3 py-2">{STATUS[a.status] ?? a.status}</td>
                                         <td className="hidden px-3 py-2 sm:table-cell">{a.creator}</td>

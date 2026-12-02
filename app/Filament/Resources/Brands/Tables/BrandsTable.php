@@ -16,6 +16,7 @@ class BrandsTable
                 TextColumn::make('tenant.name')->label('Tenant')->sortable(),
                 TextColumn::make('name')->searchable()->sortable(),
                 TextColumn::make('slug'),
+                TextColumn::make('archived_at')->label('Archived')->date()->placeholder('Active')->sortable(),
                 TextColumn::make('phone')->toggleable(),
                 TextColumn::make('website_url')->toggleable(),
             ])

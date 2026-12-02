@@ -1,4 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
+import { useShowBrands } from '../lib/brands';
 import type { ReactNode } from 'react';
 import Layout from '../components/Layout';
 import { money } from '../lib/http';
@@ -50,6 +51,7 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
 const Empty = ({ children }: { children: ReactNode }) => <p className="px-4 py-6 text-sm text-slate-500">{children}</p>;
 
 export default function Dashboard({ isTech, firstName, stats, areas, sentBack, jobs, mailings }: Props) {
+    const showBrands = useShowBrands();
     return (
         <Layout>
             <Head title="Dashboard" />
@@ -126,7 +128,7 @@ export default function Dashboard({ isTech, firstName, stats, areas, sentBack, j
                                     <div className="min-w-0 flex-1">
                                         <div className="truncate font-mono text-slate-900">{a.name}</div>
                                         <div className="text-xs text-slate-500">
-                                            {a.homes} homes{a.brand && ` · ${a.brand}`}
+                                            {a.homes} homes{showBrands && a.brand && ` · ${a.brand}`}
                                             {!isTech && a.creator && ` · by ${a.creator}`}
                                             {a.when && ` · ${a.when}`}
                                         </div>

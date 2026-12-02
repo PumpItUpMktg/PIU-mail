@@ -417,3 +417,22 @@ test('dashboard: everyone lands on it after login; Office sees approvals, techs 
     $admin = User::factory()->create(['tenant_id' => null, 'role' => Role::SuperAdmin]);
     $this->actingAs($admin)->get('/')->assertInertia(fn (Assert $p) => $p->component('Dashboard')->where('auth.isSuperAdmin', true));
 });
+
+test('brands: an archived brand leaves every picker; with one active brand the app hides brands; a Joby rule to it falls back to the default', function () {
+    $this->actingAs($this->office)->get('/new')->assertInertia(fn (Assert $p) => $p->has('brands', 2)->where('auth.showBrands', true));
+
+    $this->mold->update(['archived_at' => now()]);
+    $this->actingAs($this->office)->get('/new')->assertInertia(fn (Assert $p) => $p->has('brands', 1)->where('brands.0.id', $this->spg->id)->where('auth.showBrands', false));
+    $this->actingAs($this->office)->get('/designs')->assertInertia(fn (Assert $p) => $p->has('brands', 1));
+    $this->actingAs($this->office)->get('/suppressions')->assertInertia(fn (Assert $p) => $p->has('brands', 1));
+    $this->actingAs($this->office)->post('/target-areas', ['brand_id' => $this->mold->id, 'parcel_id' => $this->home->id])->assertSessionHasErrors('brand_id');
+
+    $this->tenant->update(['joby_brand_map' => ['Mold Testing' => $this->mold->id]]);
+    fakeJoby([[jobyLead(['id' => 'lead_m', 'job_type' => 'Mold Testing'])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    expect(JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_m')->value('brand_id'))->toBe($this->spg->id);
+
+    // a super admin sees brands only when some company has several active ones
+    $admin = User::factory()->create(['tenant_id' => null, 'role' => Role::SuperAdmin]);
+    $this->actingAs($admin)->get('/')->assertInertia(fn (Assert $p) => $p->where('auth.showBrands', false));
+});

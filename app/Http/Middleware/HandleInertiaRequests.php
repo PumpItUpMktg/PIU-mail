@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\Role;
+use App\Models\Brand;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -22,6 +23,7 @@ class HandleInertiaRequests extends Middleware
                 'isSuperAdmin' => $request->user()->isSuperAdmin(),
                 'canManageTeam' => $request->user()->canManageTeam(),
                 'isTech' => $request->user()->role === Role::Tech,
+                'showBrands' => Brand::showInApp(),
             ] : null,
             'flash' => fn () => ['success' => $request->session()->get('success')],
         ];

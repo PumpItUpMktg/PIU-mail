@@ -78,7 +78,7 @@ export default function MailingPanel(props: {
                         <p className="text-red-700">Lob is not set up yet (LOB_API_KEY).</p>
                     ) : props.designs.length === 0 ? (
                         <p className="text-slate-700">
-                            No postcard design for this brand yet. <Link href="/designs" className="underline">Add one</Link>.
+                            No postcard design yet. <Link href="/designs" className="underline">Add one</Link>.
                         </p>
                     ) : (
                         <>

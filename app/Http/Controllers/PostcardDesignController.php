@@ -28,7 +28,7 @@ class PostcardDesignController extends Controller
 
         return Inertia::render('Designs/Index', [
             'designs' => $designs,
-            'brands' => Brand::query()->orderBy('name')->get(['id', 'name', 'tenant_id', 'phone', 'website_url', 'primary_color']),
+            'brands' => Brand::query()->active()->orderBy('name')->get(['id', 'name', 'tenant_id', 'phone', 'website_url', 'primary_color']),
             'sample_street' => StarterDesign::SAMPLE_STREET,
             'sizes' => collect(PostcardSize::cases())->map(fn (PostcardSize $s) => ['value' => $s->value, 'label' => $s->label().' · $'.number_format($s->price(), 3).'/card'])->values(),
             'canManage' => $request->user()->role !== Role::Tech,
@@ -50,7 +50,7 @@ class PostcardDesignController extends Controller
         ]));
 
         // Tenant-scoped: another company's brand is not found.
-        $brand = Brand::find($data['brand_id']);
+        $brand = Brand::query()->active()->find($data['brand_id']);
         if ($brand === null) {
             return back()->withErrors(['brand_id' => 'Pick one of your brands.']);
         }

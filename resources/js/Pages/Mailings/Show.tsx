@@ -1,4 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useShowBrands } from '../../lib/brands';
 import { useEffect } from 'react';
 import Layout from '../../components/Layout';
 
@@ -50,6 +51,7 @@ type Props = {
 };
 
 export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows, results }: Props) {
+    const showBrands = useShowBrands();
     // While the mailing is going to Lob, refresh every 5 seconds; stops by itself when done.
     useEffect(() => {
         if (!mailing.live) return;
@@ -67,7 +69,7 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                     <div>
                         <h1 className="font-mono text-xl font-semibold break-all text-slate-900">{mailing.name}</h1>
                         <p className="text-sm text-slate-600">
-                            {STATUS[mailing.status] ?? mailing.status} · mail date {mailing.mail_date} · {mailing.design} ({mailing.size?.replace('x', '×')}) · {mailing.brand}
+                            {STATUS[mailing.status] ?? mailing.status} · mail date {mailing.mail_date} · {mailing.design} ({mailing.size?.replace('x', '×')}){showBrands && ` · ${mailing.brand}`}
                         </p>
                         <p className="text-sm text-slate-600">
                             Target Area{' '}
