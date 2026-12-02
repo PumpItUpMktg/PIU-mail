@@ -36,7 +36,7 @@ export type Criteria = {
 export type Brand = { id: string; name: string };
 
 export type SharedProps = {
-    auth: { name: string; role: string; company: string | null; isSuperAdmin: boolean; canManageTeam: boolean; isTech: boolean } | null;
+    auth: { name: string; role: string; company: string | null; isSuperAdmin: boolean; canManageTeam: boolean; isTech: boolean; showBrands: boolean } | null;
     flash: { success: string | null };
 };
 

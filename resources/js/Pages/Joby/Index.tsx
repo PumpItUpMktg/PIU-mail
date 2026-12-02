@@ -1,4 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useShowBrands } from '../../lib/brands';
 import { useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
 
@@ -51,6 +52,7 @@ type Props = {
 const usd = (n: number | null) => (n == null ? '—' : `$${n.toFixed(2)}`);
 
 export default function JobyIndex({ tab, inbox, postcards, totals, connected, lastSync, lastError, all, filters, statuses, counts, techUnlinked }: Props) {
+    const showBrands = useShowBrands();
     const tabLink = (t: Props['tab'], label: string) => (
         <Link href={`/joby?tab=${t}`} preserveScroll className={`px-4 py-2 text-sm ${tab === t ? 'border-b-2 border-slate-900 font-medium' : 'text-slate-500'}`}>
             {label}
@@ -113,7 +115,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         <td className="hidden px-3 py-2 md:table-cell">
                                             {j.job_type}
                                             {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
-                                            {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
+                                            {showBrands && j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
                                         </td>
                                         <td className="hidden px-3 py-2 sm:table-cell">{j.done_at}</td>
                                         <td className="space-x-3 px-3 py-2 text-right whitespace-nowrap">
@@ -193,6 +195,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
 }
 
 function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: Props['filters']; statuses: string[] }) {
+    const showBrands = useShowBrands();
     const [q, setQ] = useState(filters.q);
     const search = (e: FormEvent) => {
         e.preventDefault();
@@ -251,7 +254,7 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                 <td className="hidden px-3 py-2 md:table-cell">
                                     {j.job_type}
                                     {j.tech && <div className="text-xs text-slate-600">Tech: {j.tech}</div>}
-                                    {j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
+                                    {showBrands && j.brand && <div className="text-xs text-slate-500">{j.brand}</div>}
                                 </td>
                                 <td className="px-3 py-2">
                                     {j.status}

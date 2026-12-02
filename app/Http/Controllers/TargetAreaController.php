@@ -121,7 +121,7 @@ class TargetAreaController extends Controller
         $job = filled($data['joby_job_id'] ?? null) ? JobyJob::query()->visibleTo($request->user())->find($data['joby_job_id']) : null;
 
         // Tenant-scoped lookup: another company's brand is simply not found.
-        $brand = Brand::find($data['brand_id']);
+        $brand = Brand::query()->active()->find($data['brand_id']);
         if ($brand === null) {
             return back()->withErrors(['brand_id' => 'Pick one of your brands.']);
         }
@@ -309,7 +309,7 @@ class TargetAreaController extends Controller
         // Tenant-scoped (super admins see every company's brands, labelled).
         $bypass = app(CurrentTenant::class)->isBypassed();
 
-        return Brand::query()->with('tenant:id,name')->orderBy('name')->get()
+        return Brand::query()->active()->with('tenant:id,name')->orderBy('name')->get()
             ->map(fn (Brand $b) => ['id' => $b->id, 'name' => $bypass ? "{$b->name} ({$b->tenant?->name})" : $b->name])
             ->values()->all();
     }

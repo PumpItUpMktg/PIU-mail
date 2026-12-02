@@ -294,16 +294,18 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
                                 {canCreate && (
                                     <section className="space-y-3">
                                         <h2 className="font-semibold text-slate-900">3. Save</h2>
-                                        <label className="block text-sm">
-                                            <span className="text-slate-700">Brand</span>
-                                            <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-2 py-2">
-                                                {brands.map((b) => (
-                                                    <option key={b.id} value={b.id}>
-                                                        {b.name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </label>
+                                        {brands.length > 1 && (
+                                            <label className="block text-sm">
+                                                <span className="text-slate-700">Brand</span>
+                                                <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-2 py-2">
+                                                    {brands.map((b) => (
+                                                        <option key={b.id} value={b.id}>
+                                                            {b.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                        )}
                                         <label className="block text-sm">
                                             <span className="text-slate-700">Subdivision (optional)</span>
                                             <input

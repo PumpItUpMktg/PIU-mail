@@ -38,6 +38,14 @@ relevant; remove an item when done.
   `brands` (tenant-scoped). Target Areas and mailings (later relays) belong to
   a tenant and **carry a `brand_id`**. Users belong to a tenant (except Super
   Admins, who have none) and see all brands in their tenant.
+- **Brands hidden for now (owner decision 2026-12-02: "just use Sump Pump
+  Gurus").** Brands stay in the model, but `brands.archived_at` archives one:
+  it leaves every picker (`Brand::active()`), saving with it is refused, and a
+  Joby rule pointing at it falls back to the default brand. The app shows
+  brands at all only when a company in view has more than one active brand
+  (`Brand::showInApp()` → shared prop `auth.showBrands`; pickers also hide
+  with a single option). PIU's Trusted Mold Testing + ClearScale Water are
+  archived (migration `2026_12_02_000002`); restore in /admin > Brands.
 - **Roles** (`App\Enums\Role`):
   - `super_admin` — PIU staff, all tenants, no tenant of their own.
   - `office` — Office/Marketing within a tenant: approves Target Areas and sends.

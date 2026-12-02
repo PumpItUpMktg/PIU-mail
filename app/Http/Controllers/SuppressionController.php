@@ -42,7 +42,7 @@ class SuppressionController extends Controller
             'rows' => $rows,
             'q' => $q,
             'reasons' => SuppressionReason::options(),
-            'brands' => Brand::query()->orderBy('name')->get(['id', 'name']),
+            'brands' => Brand::query()->active()->orderBy('name')->get(['id', 'name']),
             'needsCompany' => $request->user()->tenant_id === null,
             'companies' => $request->user()->isSuperAdmin()
                 ? Tenant::query()->orderBy('name')->get(['id', 'name']) : [],

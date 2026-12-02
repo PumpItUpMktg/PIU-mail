@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { useShowBrands } from '../../lib/brands';
 import { useMemo, useState } from 'react';
 import Layout from '../../components/Layout';
 import ParcelMap from '../../components/ParcelMap';
@@ -51,6 +52,7 @@ type Props = {
 };
 
 export default function Show({ area, homes, seed, can, check, history, basemaps, mailings, designs, lob }: Props) {
+    const showBrands = useShowBrands();
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const [sendingBack, setSendingBack] = useState(false);
     const [reason, setReason] = useState('');
@@ -94,7 +96,7 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                         <h1 className="font-mono text-xl font-semibold break-all text-slate-900">{area.name}</h1>
                         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[area.status]?.cls ?? ''}`}>{STATUS[area.status]?.label ?? area.status}</span>
-                            {area.brand} · created by {area.creator} on {area.created_at}
+                            {showBrands && `${area.brand} · `}created by {area.creator} on {area.created_at}
                             {area.approver && ` · approved by ${area.approver} on ${area.approved_at}`}
                         </p>
                         <p className="text-sm text-slate-600">

@@ -2,6 +2,7 @@
 
 namespace App\Joby;
 
+use App\Models\Brand;
 use App\Models\JobyJob;
 use App\Models\MailingRecipient;
 use App\Models\Parcel;
@@ -134,7 +135,15 @@ final class JobySync
     {
         $map = (array) ($tenant->joby_brand_map ?? []);
 
-        return ($jobType !== null ? ($map[$jobType] ?? null) : null) ?: $tenant->joby_default_brand_id;
+        $id = ($jobType !== null ? ($map[$jobType] ?? null) : null) ?: $tenant->joby_default_brand_id;
+
+        // A rule pointing at an archived brand falls back to the default brand.
+        if ($id !== null && $id !== $tenant->joby_default_brand_id
+            && ! Brand::withoutGlobalScopes()->active()->whereKey($id)->exists()) {
+            return $tenant->joby_default_brand_id;
+        }
+
+        return $id;
     }
 
     private function parcelFor(JobyJob $job): ?string
