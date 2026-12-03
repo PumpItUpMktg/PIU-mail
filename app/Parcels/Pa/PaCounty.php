@@ -20,6 +20,7 @@ use App\Parcels\StreetNormalizer;
  * units (dwell_units says how many), '1' vacant land, '3A'/'3B' farm, '4A'
  * commercial, '4B' industrial, '4C' apartments, '15' exempt, null unknown.
  * Only codes the county documents as one dwelling get dwell_units = 1.
+ * Mobile homes are 'MH' (not a home here: no basement, never a lookalike).
  */
 abstract class PaCounty
 {
@@ -73,6 +74,14 @@ abstract class PaCounty
         $text = trim((string) preg_replace('/\s+/', ' ', $text));
 
         return StreetNormalizer::tidy($text !== '' ? $text : null);
+    }
+
+    /** A 5-digit site ZIP, or null (then the ZCTA is derived). */
+    protected static function zip(mixed $v): ?string
+    {
+        $d = substr((string) preg_replace('/\D/', '', (string) (is_scalar($v) ? $v : '')), 0, 5);
+
+        return strlen($d) === 5 && $d !== '00000' ? $d : null;
     }
 
     protected static function text(mixed $v): ?string
@@ -142,6 +151,24 @@ abstract class PaCounty
     protected static function home(int $units, ?DwellingType $type = null): array
     {
         return ['prop_class' => '2', 'dwell_units' => $units, 'dwelling_type' => $type?->value];
+    }
+
+    /**
+     * Homestead / farmstead exclusion enrolled => the owner lives there
+     * (PA Act 1 / Act 50: only a primary residence qualifies). A tax flag,
+     * not owner identity. "Yes", "ACCEPTED: 01-JUL-05", "2024" => true.
+     */
+    protected static function homestead(mixed $v): ?bool
+    {
+        $t = strtoupper((string) self::text($v));
+        if ($t === '') {
+            return null;
+        }
+
+        return match (true) {
+            in_array($t, ['NO', 'N', 'NOT ENROLLED', '0', 'FALSE'], true), str_starts_with($t, 'DENIED'), str_starts_with($t, 'REMOVED') => false,
+            default => true,
+        };
     }
 
     /** @return array{prop_class: ?string, dwell_units: null, dwelling_type: null} */

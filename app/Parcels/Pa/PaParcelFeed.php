@@ -96,16 +96,18 @@ final class PaParcelFeed
         $j = ($join = $def->join()) ? self::allowed((array) ($feature[self::JOINED] ?? []), $join->fields) : [];
 
         $id = self::key($a[$def->idField()] ?? null);
+        $mapped = $def->columns($a, $j);
         $columns = array_merge(
             array_fill_keys(ParcelUpserter::COLUMNS, null),
             ['sale_nominal' => false],
-            $def->columns($a, $j),
+            array_intersect_key($mapped, array_flip(ParcelUpserter::COLUMNS)),
             [
                 'pcl_guid' => $id !== null ? "PA:{$def->fips()}:{$id}" : null,
                 'pams_pin' => $id,
                 'county' => $def->key(),
                 'state' => 'PA',
-                'owner_occupied' => null, // owner fields are never read in PA
+                // Owner fields are never read in PA; a homestead flag may say it.
+                'owner_occupied' => $mapped['owner_occupied'] ?? null,
                 'geometry_note' => $feature[ParcelImporter::GEOMETRY_NOTE] ?? null,
             ],
         );
