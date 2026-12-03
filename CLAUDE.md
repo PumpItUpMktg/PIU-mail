@@ -7,8 +7,8 @@ Guidance for Claude Code (and humans) working in this repository.
 A standalone, multi-tenant SaaS for home-service contractors. It finds
 lookalike "cookie-cutter" homes near a job, groups them into a named **Target
 Area**, and sends "Current Resident" postcards through Lob. First tenant: Pump
-It Up Marketing (brand Sump Pump Gurus first). v1 is **New Jersey only**, on
-free state parcel data.
+It Up Marketing (brand Sump Pump Gurus first). v1 was **New Jersey only**, on
+free state parcel data; **eastern Pennsylvania** was added 2026-12-03 (see below).
 
 Relay plan: 01 foundation + NJ parcel import (**done**, see `docs/relay-01-closeout.md`) · 02 map + Target Areas ·
 03 suppression + approval · 04 Lob sending + tracking · 05 Joby connector + attribution (built).
@@ -32,8 +32,8 @@ relevant; remove an item when done.
   ever imported, stored, or printed.** One owner-approved exception
   (2026-12-01): the assigned **field tech's first name** from Joby (our own
   staff, never a customer), shown on Joby jobs. Never a last name.
-- **Scope:** New Jersey only. Source: NJOGIS statewide *Parcels and MOD-IV
-  Composite*.
+- **Scope:** New Jersey (NJOGIS statewide *Parcels and MOD-IV Composite*) +
+  eastern Pennsylvania (free county data, nine counties; see below).
 - **Tenancy: tenant = company, brands underneath.** `tenants` (the company) →
   `brands` (tenant-scoped). Target Areas and mailings (later relays) belong to
   a tenant and **carry a `brand_id`**. Users belong to a tenant (except Super
@@ -350,6 +350,32 @@ data migration + TenantSeeder; per-service-type rules optional).
 - `piu:check-joby` (key source, statuses incl. "Done", jobs changed in 7 days,
   default brand); `piu:status` shows each company's last Joby sync or error.
 
+## Pennsylvania (added 2026-12-03)
+
+Owner: "from Pike county south, and Harrisburg east"; free county data first;
+import Bucks + Montgomery but limit their use until the data is sweetened.
+Details, sources, licences and what's missing: `docs/pa-parcels.md`.
+
+- Counties `BERKS PA`, `BUCKS PA`, `CHESTER PA`, `CUMBERLAND PA`, `DAUPHIN PA`,
+  `LEHIGH PA`, `MONTGOMERY PA`, `NORTHAMPTON PA`, `YORK PA` (`App\Support\PaCountyList`;
+  keys carry the state). `counties.state` / `parcels.state` (default NJ).
+- One class per county in `app/Parcels/Pa/Counties/` (layer, **allowlisted
+  non-owner fields**, id, optional assessment-table `PaJoin`, `columns()`), read by
+  `PaParcelFeed` through the same `ParcelImporter`. `piu:import-pa-parcels
+  [--county=] [--dry-run] [--refresh]`; monthly `--refresh` in the schedule.
+- **Owner fields are never requested or stored** (same hard rule as NJ):
+  `PaCounty::OWNER_FIELD_PATTERN` guards every definition and every response.
+- Classes map onto MOD-IV (`2` + `dwell_units`, `MH`, `1`, `3A`, `4A-C`, `15`,
+  `R`); attached-vs-detached is never guessed (`dwelling_type` null when unknown).
+- Site ZIP: the county's own when published, else the ZCTA (trigger now keeps a
+  ZIP the row already has). ZCTA prefixes include PA 15-19.
+- **Per-county mailing switch** `counties.mailing_enabled` (/admin > Counties):
+  off → `Eligibility::COUNTY_OFF`, never booked; `SendPostcard` cancels a card
+  already booked. Off at launch: Bucks, Montgomery, Berks (licence wording).
+- `config('piu.service_area')` (NJ + PA, box) drives Google address
+  suggestions, map clicks and Joby matching (`ServiceArea`). Joby "Pennsylvania"
+  / "Penn" normalise to PA.
+
 ## Laravel Cloud notes
 
 - Queue and cache run on the **database** driver in production (no Redis
@@ -418,6 +444,7 @@ php artisan piu:probe-nj-parcels       # Phase 0: live layer, field diff, owner-
 php artisan piu:load-zctas             # once: NJ ZCTA polygons from Census TIGERweb (or --file=)
 php artisan piu:import-nj-parcels --county=MORRIS [--dry-run]
 php artisan piu:import-nj-parcels      # all 21 counties, one job chain each
+php artisan piu:import-pa-parcels [--county=york] [--dry-run] [--refresh]   # eastern PA (docs/pa-parcels.md)
 php artisan piu:check-nj-parcels-freshness   # scheduled weekly
 php artisan piu:parcel-stats --county=MORRIS --sample-bldg=60 --statewide-rows=N
 php artisan piu:redecode-bldg-desc [--county=MORRIS]   # after decoder changes

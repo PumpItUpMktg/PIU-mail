@@ -25,12 +25,22 @@ Swap `LOB_API_KEY` from `test_…` to `live_…`, run
 `php artisan piu:check-lob --proof=<design id>` with the test key first to
 approve the card, then do a small first mailing.
 
-## Out-of-state addresses in the address search
+## Pennsylvania: sweeten the data, then switch mailing on (parked 2026-12-03)
 
-The Google address box can suggest PA/NY/DE addresses near the NJ border;
-those homes aren't in the parcel data. Option: show NJ addresses only and say
-"PIU-mail covers New Jersey homes only". Adding Pennsylvania parcel data is a
-separate project (sources and costs to research first).
+PA parcels for nine counties come from free county data (`docs/pa-parcels.md`).
+Mailing is OFF for **Bucks, Montgomery and Berks** (licence wording) until the
+owner decides; switch a county on in /admin > Counties. Still to do:
+
+- Counties with no free source yet: Philadelphia (needs host `phl.carto.com`),
+  Lebanon, Schuylkill, Carbon, Luzerne, Pike, Monroe, Delaware, Lackawanna,
+  Lancaster. FEMA USA Structures (building footprints) can be the base there.
+- No year built in Lehigh, Chester, Dauphin, Bucks: lookalike scoring works
+  without it, but matches are weaker.
+- Twins/rows are not separated from detached homes in Dauphin, Chester (R-10),
+  Montgomery and Northampton.
+- Read the official code PDFs (hosts blocked here: ncpub.org, berkspa.gov,
+  buckscountyboa.org, montgomerycountypa.gov) to confirm the Berks / Bucks /
+  Northampton / Montgomery codes and style names.
 
 ## More brands for Joby jobs
 
