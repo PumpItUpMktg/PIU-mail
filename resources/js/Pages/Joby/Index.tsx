@@ -26,7 +26,7 @@ type AllRow = {
     tech: string | null;
     brand: string | null;
     updated: string | null;
-    nj: boolean;
+    in_area: boolean;
     matched: boolean;
     target_area_id: string | null;
     hidden: boolean;
@@ -101,7 +101,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                 {inbox.length === 0 && (
                                     <tr>
                                         <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
-                                            No finished New Jersey jobs waiting. Jobs marked Done in Joby appear here.
+                                            No finished jobs waiting in New Jersey or eastern Pennsylvania. Jobs marked Done in Joby appear here.
                                         </td>
                                     </tr>
                                 )}
@@ -248,8 +248,8 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                 <td className="px-3 py-2 font-mono text-xs">#{j.number}</td>
                                 <td className="px-3 py-2">
                                     {j.address}
-                                    {!j.nj && <div className="text-xs text-slate-500">Outside New Jersey</div>}
-                                    {j.nj && !j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data</div>}
+                                    {!j.in_area && <div className="text-xs text-slate-500">Outside our area</div>}
+                                    {j.in_area && !j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data</div>}
                                 </td>
                                 <td className="hidden px-3 py-2 md:table-cell">
                                     {j.job_type}

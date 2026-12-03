@@ -3,8 +3,8 @@
 namespace App\Providers;
 
 use App\Parcels\Source\ArcGisNjParcelSource;
-use App\Parcels\Source\NjParcelSource;
 use App\Parcels\Source\ArcGisPaLayerSource;
+use App\Parcels\Source\NjParcelSource;
 use App\Parcels\Source\PaLayerSource;
 use App\Support\CurrentTenant;
 use App\Support\DatabaseGuard;

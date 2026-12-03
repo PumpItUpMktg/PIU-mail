@@ -2,6 +2,7 @@
 
 namespace App\Parcels\Source;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -107,7 +108,7 @@ class ArcGisPaLayerSource implements PaLayerSource
     {
         try {
             $response = $this->http()->asForm()->post($url, $form);
-        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+        } catch (ConnectionException $e) {
             throw new SourceRequestException("{$this->sourceLabel()} {$operation}: connection failed ({$e->getMessage()})");
         }
 

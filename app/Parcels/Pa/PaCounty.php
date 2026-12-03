@@ -5,6 +5,7 @@ namespace App\Parcels\Pa;
 use App\Enums\DwellingType;
 use App\Parcels\SourceValues;
 use App\Parcels\StreetNormalizer;
+use Carbon\CarbonImmutable;
 
 /**
  * One Pennsylvania county's free parcel data: where it lives, which fields we
@@ -135,7 +136,7 @@ abstract class PaCounty
             return null;
         }
         try {
-            $d = is_numeric($v) ? \Carbon\CarbonImmutable::createFromTimestampMs((int) $v, 'UTC') : \Carbon\CarbonImmutable::parse((string) $v);
+            $d = is_numeric($v) ? CarbonImmutable::createFromTimestampMs((int) $v, 'UTC') : CarbonImmutable::parse((string) $v);
         } catch (\Throwable) {
             return null;
         }

@@ -13,11 +13,17 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ToggleColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
-/** The 21-county import registry, with per-county Refresh / Retry failed. */
+/**
+ * The county import registry (21 NJ + eastern PA), with per-county Refresh /
+ * Retry failed and the per-county mailing switch (a county whose free data
+ * isn't good enough yet stays visible but is never mailed).
+ */
 class CountyResource extends Resource
 {
     use SuperAdminOnly;
@@ -26,7 +32,7 @@ class CountyResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedGlobeAmericas;
 
-    protected static string|UnitEnum|null $navigationGroup = 'NJ parcel data';
+    protected static string|UnitEnum|null $navigationGroup = 'Parcel data';
 
     protected static ?int $navigationSort = 2;
 
@@ -50,9 +56,13 @@ class CountyResource extends Resource
         return $table
             ->defaultSort('name')
             ->paginated(false)
+            ->filters([SelectFilter::make('state')->options(['NJ' => 'New Jersey', 'PA' => 'Pennsylvania'])])
             ->columns([
                 TextColumn::make('name')->sortable(),
+                TextColumn::make('state')->badge()->color('gray')->sortable(),
                 TextColumn::make('fips')->label('FIPS'),
+                ToggleColumn::make('mailing_enabled')->label('Mailing on')
+                    ->tooltip('Off: homes here show on the map but are never mailed.'),
                 TextColumn::make('status')->badge()->color(fn (CountyStatus $state) => match ($state) {
                     CountyStatus::Loaded => 'success',
                     CountyStatus::Failed => 'danger',
@@ -62,6 +72,7 @@ class CountyResource extends Resource
                 TextColumn::make('row_count')->label('Rows')->numeric()->sortable(),
                 TextColumn::make('source_pub_date')->label('Source pub. date')->date()->placeholder('—'),
                 TextColumn::make('loaded_at')->dateTime()->placeholder('—'),
+                TextColumn::make('data_note')->label('Data note')->limit(50)->tooltip(fn (County $r) => $r->data_note)->placeholder('—')->wrap()->toggleable(),
                 TextColumn::make('last_error')->limit(60)->tooltip(fn (County $r) => $r->last_error)->placeholder('—')->toggleable(),
             ])
             ->recordActions([

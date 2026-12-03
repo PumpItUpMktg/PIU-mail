@@ -273,6 +273,8 @@ test('the state may come as NJ, N.J. or New Jersey', function () {
         ->and(JobySync::state('N.J.'))->toBe('NJ')
         ->and(JobySync::state(' new jersey '))->toBe('NJ')
         ->and(JobySync::state('PA'))->toBe('PA')
+        ->and(JobySync::state('Pennsylvania'))->toBe('PA')
+        ->and(JobySync::state('Penn.'))->toBe('PA')
         ->and(JobySync::state(null))->toBeNull();
 });
 

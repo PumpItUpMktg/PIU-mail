@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\Role;
 use App\Models\JobyJob;
 use App\Models\Tenant;
+use App\Support\ServiceArea;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,7 +13,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The Joby jobs inbox: finished New Jersey jobs ready to become Target Areas,
+ * The Joby jobs inbox: finished jobs in our service area (NJ + eastern PA) ready to become Target Areas,
  * and the leads that came from postcards. Tenant-scoped through JobyJob;
  * a tech sees only the jobs assigned to them (JobyJob::visibleTo).
  */
@@ -23,7 +24,7 @@ class JobyController extends Controller
         $tab = in_array($request->query('tab'), ['postcards', 'all'], true) ? $request->query('tab') : 'inbox';
 
         $inbox = JobyJob::query()->visibleTo($request->user())->with('brand:id,name')
-            ->where('status', config('piu.joby.done_status'))->where('state', 'NJ')
+            ->where('status', config('piu.joby.done_status'))->whereIn('state', ServiceArea::states())
             ->whereNull('target_area_id')->whereNull('dismissed_at')
             ->orderByDesc('done_at')->limit(200)->get()
             ->map(fn (JobyJob $j) => [
@@ -77,10 +78,10 @@ class JobyController extends Controller
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
                 'status' => $j->status, 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name,
                 'updated' => $j->joby_updated_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
-                'nj' => $j->state === 'NJ', 'matched' => $j->parcel_id !== null,
+                'in_area' => ServiceArea::covers($j->state), 'matched' => $j->parcel_id !== null,
                 'target_area_id' => $j->target_area_id, 'hidden' => $j->dismissed_at !== null,
                 'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
-                'can_target' => $j->status === config('piu.joby.done_status') && $j->state === 'NJ' && $j->target_area_id === null,
+                'can_target' => $j->status === config('piu.joby.done_status') && ServiceArea::covers($j->state) && $j->target_area_id === null,
             ]);
     }
 

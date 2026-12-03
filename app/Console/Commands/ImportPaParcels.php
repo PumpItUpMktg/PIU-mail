@@ -4,9 +4,9 @@ namespace App\Console\Commands;
 
 use App\Enums\CountyStatus;
 use App\Models\County;
-use App\Parcels\PageStats;
 use App\Parcels\Pa\PaCounties;
 use App\Parcels\Pa\PaParcelFeed;
+use App\Parcels\PageStats;
 use App\Parcels\ParcelImporter;
 use Illuminate\Console\Command;
 use Throwable;

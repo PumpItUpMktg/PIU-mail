@@ -122,5 +122,4 @@ class ArcGisNjParcelSource implements NjParcelSource
 
         return "UPPER({$this->countyField}) = '{$value}'";
     }
-
 }

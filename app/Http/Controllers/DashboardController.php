@@ -12,6 +12,7 @@ use App\Models\MailingRecipient;
 use App\Models\TargetArea;
 use App\Models\TargetAreaLog;
 use App\Models\User;
+use App\Support\ServiceArea;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -45,7 +46,7 @@ class DashboardController extends Controller
         ];
 
         $jobs = JobyJob::query()->visibleTo($user)
-            ->where('status', config('piu.joby.done_status'))->where('state', 'NJ')
+            ->where('status', config('piu.joby.done_status'))->whereIn('state', ServiceArea::states())
             ->whereNull('target_area_id')->whereNull('dismissed_at');
 
         $since = now()->subDays(90);
