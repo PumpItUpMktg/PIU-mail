@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\MailingStatus;
 use App\Lob\LobClient;
 use App\Lob\LobException;
+use App\Models\County;
 use App\Models\Mailing;
 use App\Models\MailingRecipient;
 use App\Models\Parcel;
@@ -43,6 +44,12 @@ class SendPostcard implements ShouldQueue
             return;
         }
         $parcel = Parcel::find($r->parcel_id);
+        // A county switched off after this mailing was booked: never send there.
+        if ($parcel !== null && in_array($parcel->county, County::mailingDisabledKeys(), true)) {
+            $this->finish($r, ['status' => MailingRecipient::CANCELLED, 'error' => 'Mailing is switched off for this county.']);
+
+            return;
+        }
         $design = PostcardDesign::withoutGlobalScopes()->find($mailing->postcard_design_id);
         $r->increment('attempts');
 
@@ -99,7 +106,7 @@ class SendPostcard implements ShouldQueue
     {
         $street = strtoupper(trim((string) $parcel->site_address));
         try {
-            $check = $lob->verify($street, (string) $parcel->site_zip);
+            $check = $lob->verify($street, (string) $parcel->site_zip, null, $parcel->state ?: 'NJ');
         } catch (LobException $e) {
             if (! $testMode || $e->transient) {
                 throw $e;
@@ -123,7 +130,7 @@ class SendPostcard implements ShouldQueue
                 'address_line1' => $check['primary_line'],
                 'address_line2' => $check['secondary_line'] ?: null,
                 'address_city' => $check['city'],
-                'address_state' => $check['state'] ?: 'NJ',
+                'address_state' => $check['state'] ?: ($parcel->state ?: 'NJ'),
                 'address_zip' => $check['zip'].($check['zip_plus4'] ? '-'.$check['zip_plus4'] : ''),
             ]);
         }
@@ -132,7 +139,7 @@ class SendPostcard implements ShouldQueue
             'name' => 'Current Resident',
             'address_line1' => $street,
             'address_city' => self::townName((string) $parcel->municipality),
-            'address_state' => 'NJ',
+            'address_state' => $parcel->state ?: 'NJ',
             'address_zip' => (string) $parcel->site_zip,
         ];
     }

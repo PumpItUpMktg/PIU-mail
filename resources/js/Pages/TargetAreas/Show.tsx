@@ -27,7 +27,7 @@ type Area = {
     approved_at: string | null;
 };
 
-type Check = { eligible: number; suppressed: number; recently_mailed: number; as_of: string };
+type Check = { eligible: number; suppressed: number; recently_mailed: number; county_off?: number; as_of: string };
 type Event = { event: string; user: string | null; note: string | null; at: string | null };
 type Can = { update: boolean; editSubdivision: boolean; delete: boolean; submit: boolean; approve: boolean; sendBack: boolean; archive: boolean; mail: boolean };
 
@@ -176,8 +176,9 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                         <section className="rounded border border-slate-200 bg-white p-3 text-sm">
                             <div className="text-2xl font-semibold text-slate-900">{check.eligible}</div>
                             <div className="text-slate-600">homes can get a "Current Resident" postcard today</div>
-                            {check.suppressed + check.recently_mailed > 0 && (
+                            {check.suppressed + check.recently_mailed + (check.county_off ?? 0) > 0 && (
                                 <ul className="mt-2 space-y-0.5 text-violet-800">
+                                    {(check.county_off ?? 0) > 0 && <li>{check.county_off} in a county where mailing isn't switched on yet</li>}
                                     {check.suppressed > 0 && <li>{check.suppressed} on the do-not-mail list</li>}
                                     {check.recently_mailed > 0 && (
                                         <li>

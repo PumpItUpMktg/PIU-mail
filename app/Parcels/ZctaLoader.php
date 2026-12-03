@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
- * Loads NJ ZCTA polygons (ZIPs 07xxx / 08xxx) into the zctas table, either
- * from the Census TIGERweb ArcGIS layer or from a local GeoJSON file.
+ * Loads ZCTA polygons for the states we import (NJ: 07xxx / 08xxx, PA:
+ * 15xxx-19xxx; config piu.zcta.prefixes) into the zctas table, either from
+ * the Census TIGERweb ArcGIS layer or from a local GeoJSON file.
  */
 final class ZctaLoader
 {
@@ -37,7 +38,7 @@ final class ZctaLoader
 
         do {
             $response = Http::timeout(120)->retry(3, 2000, throw: false)->get($url, [
-                'where' => "ZCTA5 LIKE '07%' OR ZCTA5 LIKE '08%'",
+                'where' => implode(' OR ', array_map(fn (string $p) => "ZCTA5 LIKE '{$p}%'", self::prefixes())),
                 'outFields' => '*',
                 'outSR' => 4326,
                 'f' => 'geojson',
@@ -53,6 +54,13 @@ final class ZctaLoader
         } while (count($features) > 0 && ($response->json('exceededTransferLimit') || $response->json('properties.exceededTransferLimit') || count($features) >= $size));
 
         return $total;
+    }
+
+    /** @return list<string> two-digit ZIP prefixes */
+    public static function prefixes(): array
+    {
+        return array_values(array_filter(array_map(fn ($p) => preg_replace('/\D/', '', (string) $p) ?? '', (array) config('piu.zcta.prefixes', ['07', '08'])),
+            fn (string $p) => strlen($p) === 2));
     }
 
     /**
@@ -71,7 +79,7 @@ final class ZctaLoader
                 }
             }
             $type = $f['geometry']['type'] ?? null;
-            if (! $zcta || strlen($zcta) !== 5 || ! in_array($zcta[0].$zcta[1], ['07', '08'], true)
+            if (! $zcta || strlen($zcta) !== 5 || ! in_array($zcta[0].$zcta[1], self::prefixes(), true)
                 || ! in_array($type, ['Polygon', 'MultiPolygon'], true)) {
                 continue;
             }

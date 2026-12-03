@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Maps\GoogleMaps;
 use App\Models\Parcel;
+use App\Support\ServiceArea;
 use App\TargetAreas\ParcelFeatures;
 use App\TargetAreas\SeedResolver;
 use Illuminate\Http\JsonResponse;
@@ -46,9 +47,10 @@ class ParcelController extends Controller
     /** GET /api/parcels/at?lat=&lng= : the home under (or within 30 m of) a point. */
     public function at(Request $request, SeedResolver $resolver): JsonResponse
     {
+        $box = ServiceArea::box();   // New Jersey + eastern Pennsylvania
         $data = $request->validate([
-            'lat' => ['required', 'numeric', 'between:38.8,41.5'],   // New Jersey
-            'lng' => ['required', 'numeric', 'between:-75.7,-73.8'],
+            'lat' => ['required', 'numeric', "between:{$box['south']},{$box['north']}"],
+            'lng' => ['required', 'numeric', "between:{$box['west']},{$box['east']}"],
         ]);
 
         $seed = $resolver->fromPoint((float) $data['lat'], (float) $data['lng']);
@@ -75,7 +77,7 @@ class ParcelController extends Controller
         return response()->json(['results' => $results]);
     }
 
-    /** GET /api/places/suggest?q=&session= : Google address suggestions (New Jersey). */
+    /** GET /api/places/suggest?q=&session= : Google address suggestions (service area). */
     public function suggest(Request $request, GoogleMaps $google): JsonResponse
     {
         $data = $request->validate(['q' => ['required', 'string', 'max:120'], 'session' => ['required', 'uuid']]);

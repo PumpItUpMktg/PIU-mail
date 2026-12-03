@@ -16,7 +16,7 @@ type Props = {
     start: { feature: Home; joby_job_id: string; brand_id: string | null; label: string } | null;
 };
 
-type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes; blocked: { eligible: number; suppressed: number; recently_mailed: number } };
+type Preview = { name: string | null; criteria: Criteria; seed: Home | null; homes: Homes; blocked: { eligible: number; suppressed: number; recently_mailed: number; county_off?: number } };
 type Found = { lat: number; lng: number; feature: Home | null; residential: boolean };
 
 export default function MapPage({ brands, defaults, canCreate, basemaps, addressAutocomplete, center, start }: Props) {
@@ -237,8 +237,9 @@ export default function MapPage({ brands, defaults, canCreate, basemaps, address
                                         {excluded.size > 0 && ` · ${excluded.size} removed`}
                                         {added.size > 0 && ` · ${added.size} added`}
                                     </div>
-                                    {preview && preview.blocked.suppressed + preview.blocked.recently_mailed > 0 && (
+                                    {preview && preview.blocked.suppressed + preview.blocked.recently_mailed + (preview.blocked.county_off ?? 0) > 0 && (
                                         <p className="rounded bg-violet-50 px-3 py-2 text-xs text-violet-900">
+                                            {(preview.blocked.county_off ?? 0) > 0 && `${preview.blocked.county_off} in a county where mailing isn't switched on yet. `}
                                             {preview.blocked.suppressed > 0 && `${preview.blocked.suppressed} on the do-not-mail list. `}
                                             {preview.blocked.recently_mailed > 0 && `${preview.blocked.recently_mailed} mailed by your company in the last 90 days. `}
                                             They stay in the area but won't be mailed.

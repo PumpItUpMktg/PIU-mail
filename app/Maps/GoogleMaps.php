@@ -2,6 +2,7 @@
 
 namespace App\Maps;
 
+use App\Support\ServiceArea;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -20,7 +21,7 @@ use Throwable;
  *    user and cached until a day before it expires (Google issues them for
  *    two weeks), so tile URLs stay stable and browsers cache tiles.
  *  - Places API (New): address autocomplete for picking the job's home,
- *    limited to New Jersey street addresses. Calls go through our server.
+ *    limited to our service area (New Jersey + eastern Pennsylvania). Calls go through our server.
  *    A search is one billing session: the suggestions are free when the
  *    session ends with one Place Details (Essentials: location + address)
  *    lookup. We use Google's point only to find OUR parcel and never store
@@ -49,9 +50,6 @@ final class GoogleMaps
         'roadmap' => ['mapType' => 'roadmap', 'language' => 'en-US', 'region' => 'US'],
         'satellite' => ['mapType' => 'satellite', 'language' => 'en-US', 'region' => 'US', 'layerTypes' => ['layerRoadmap']],
     ];
-
-    /** New Jersey, slightly padded (autocomplete only suggests inside it). */
-    private const NJ_BOX = ['low' => ['latitude' => 38.85, 'longitude' => -75.60], 'high' => ['latitude' => 41.40, 'longitude' => -73.85]];
 
     /** Seconds to wait before retrying after Google refused a session. */
     private const FAILURE_BACKOFF = 600;
@@ -97,7 +95,7 @@ final class GoogleMaps
     }
 
     /**
-     * Address suggestions for what the user typed, New Jersey only.
+     * Address suggestions for what the user typed, inside the service area.
      *
      * @return list<array{place_id: string, text: string}>|null null when Google failed
      */
@@ -114,7 +112,7 @@ final class GoogleMaps
                     'input' => $input,
                     'sessionToken' => $sessionToken,
                     'includedRegionCodes' => ['us'],
-                    'locationRestriction' => ['rectangle' => self::NJ_BOX],
+                    'locationRestriction' => ['rectangle' => ServiceArea::googleRectangle()],
                     'languageCode' => 'en',
                 ]);
         } catch (Throwable $e) {
@@ -210,7 +208,7 @@ final class GoogleMaps
 
         $token = (string) Str::uuid();
         $suggest = $step('Autocomplete', fn () => $this->http()->withHeaders(['X-Goog-FieldMask' => 'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text'])
-            ->post(self::AUTOCOMPLETE_URL, ['input' => '1 Court St Morristown', 'sessionToken' => $token, 'includedRegionCodes' => ['us'], 'locationRestriction' => ['rectangle' => self::NJ_BOX]]),
+            ->post(self::AUTOCOMPLETE_URL, ['input' => '1 Court St Morristown', 'sessionToken' => $token, 'includedRegionCodes' => ['us'], 'locationRestriction' => ['rectangle' => ServiceArea::googleRectangle()]]),
             fn (Response $r) => count($r->json('suggestions', [])) > 0 ? 'OK ("'.data_get($r->json(), 'suggestions.0.placePrediction.text.text').'")' : null);
         $placeId = $suggest ? (string) data_get($suggest->json(), 'suggestions.0.placePrediction.placeId') : '';
         if ($placeId !== '') {

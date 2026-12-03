@@ -8,6 +8,7 @@ use App\Models\MailingRecipient;
 use App\Models\Parcel;
 use App\Models\Suppression;
 use App\Models\Tenant;
+use App\Support\ServiceArea;
 use App\TargetAreas\SeedResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,7 @@ use Throwable;
  * Pulls one company's Joby leads that changed since the last run and:
  *
  *  - keeps them as JobyJob rows (no names / phones / emails: JobyClient drops them);
- *  - matches New Jersey jobs to our parcel (the "Joby jobs" inbox seeds);
+ *  - matches jobs in our service area (NJ + eastern PA) to our parcel (the "Joby jobs" inbox seeds);
  *  - attributes NEW leads to a postcard: the address matches a home the company
  *    mailed (any brand) within attribution_days before the lead was created,
  *    or the lead's ad/job source says "postcard";
@@ -148,7 +149,7 @@ final class JobySync
 
     private function parcelFor(JobyJob $job): ?string
     {
-        if ($job->state !== 'NJ' || blank($job->address) || blank($job->postal_code)) {
+        if (! ServiceArea::covers($job->state) || blank($job->address) || blank($job->postal_code)) {
             return null;
         }
 
@@ -204,12 +205,17 @@ final class JobySync
         $job->forceFill(['invoiced' => $money['invoiced'], 'revenue' => $money['paid'], 'updated_at' => now()])->save();
     }
 
-    /** "NJ", "nj", "N.J." and "New Jersey" are all New Jersey (Joby's state field is free text). */
+    /** "NJ", "N.J.", "New Jersey", "PA", "Penn", "Pennsylvania" (Joby's state field is free text). */
     public static function state(mixed $value): ?string
     {
-        $v = strtoupper(trim((string) preg_replace('/[^A-Za-z ]/', '', (string) $value)));
+        $v = strtoupper(trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/[^A-Za-z ]/', '', (string) $value))));
 
-        return $v === '' ? null : ($v === 'NEW JERSEY' ? 'NJ' : mb_substr($v, 0, 8));
+        return match (true) {
+            $v === '' => null,
+            $v === 'NEW JERSEY' => 'NJ',
+            $v === 'PENNSYLVANIA', $v === 'PENN', $v === 'PENNA' => 'PA',
+            default => mb_substr($v, 0, 8),
+        };
     }
 
     private static function time(mixed $value): ?CarbonImmutable

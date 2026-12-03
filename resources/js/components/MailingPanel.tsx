@@ -14,7 +14,7 @@ export type MailingRow = {
 export type DesignOption = { id: string; name: string; size: string };
 type Estimate = {
     homes: number;
-    blocked: { suppressed: number; recently_mailed: number };
+    blocked: { suppressed: number; recently_mailed: number; county_off?: number };
     price_per_card: number;
     postcards: number;
     verification_max: number;
@@ -106,9 +106,10 @@ export default function MailingPanel(props: {
                                         Address checks: up to {usd(estimate.verification_max)} (first 300 a month are free)
                                     </div>
                                     <div className="mt-1 font-semibold">Estimated total: up to {usd(estimate.total_max)}</div>
-                                    {estimate.blocked.suppressed + estimate.blocked.recently_mailed > 0 && (
+                                    {estimate.blocked.suppressed + estimate.blocked.recently_mailed + (estimate.blocked.county_off ?? 0) > 0 && (
                                         <div className="mt-1 text-xs text-violet-800">
-                                            Not mailed: {estimate.blocked.suppressed} do-not-mail, {estimate.blocked.recently_mailed} mailed in the last 90 days.
+                                            Not mailed: {estimate.blocked.suppressed} do-not-mail, {estimate.blocked.recently_mailed} mailed in the last 90 days
+                                            {(estimate.blocked.county_off ?? 0) > 0 && `, ${estimate.blocked.county_off} in a county where mailing isn't switched on yet`}.
                                         </div>
                                     )}
                                     <div className="mt-1 text-xs text-slate-500">Homes Lob finds undeliverable are skipped and not charged.</div>

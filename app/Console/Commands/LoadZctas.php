@@ -10,7 +10,7 @@ class LoadZctas extends Command
 {
     protected $signature = 'piu:load-zctas {--file= : Load from a local GeoJSON file instead of Census TIGERweb}';
 
-    protected $description = 'Load NJ Census ZCTA polygons into the zctas table (once)';
+    protected $description = 'Load NJ + PA Census ZCTA polygons into the zctas table (once; re-run after adding a state)';
 
     public function handle(ZctaLoader $loader): int
     {
@@ -24,7 +24,7 @@ class LoadZctas extends Command
             return self::FAILURE;
         }
 
-        $this->info("Loaded {$n} NJ ZCTA polygons.");
+        $this->info("Loaded {$n} ZCTA polygons.");
 
         return self::SUCCESS;
     }

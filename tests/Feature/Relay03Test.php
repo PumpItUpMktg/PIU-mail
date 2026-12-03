@@ -188,7 +188,7 @@ test('lookalike preview flags blocked homes', function () {
 
     expect($by[$this->a->id]['properties']['eligibility'])->toBe('suppressed')
         ->and($by[$this->b->id]['properties']['eligibility'])->toBe('recently_mailed')
-        ->and($json['blocked'])->toBe(['eligible' => 1, 'suppressed' => 1, 'recently_mailed' => 1]);
+        ->and($json['blocked'])->toBe(['eligible' => 1, 'suppressed' => 1, 'recently_mailed' => 1, 'county_off' => 0]);
 });
 
 test('suppression page: tech adds by address, CSV import, office removes; companies are isolated', function () {

@@ -44,6 +44,7 @@ final class ParcelMapper
             'lot' => SourceValues::text($attrs['PCLLOT'] ?? null),
             'qcode' => SourceValues::text($attrs['PCLQCODE'] ?? null),
             'county' => County::normalizeName((string) ($attrs['COUNTY'] ?? '')),
+            'state' => 'NJ',
             'municipality' => self::upper($attrs['MUN_NAME'] ?? null),
             'site_address' => StreetNormalizer::tidy(self::str($attrs['PROP_LOC'] ?? null)),
             'prop_class' => self::upper($attrs['PROP_CLASS'] ?? null),

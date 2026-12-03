@@ -20,6 +20,14 @@ return [
         'residential_max_dwell' => (int) env('PARCELS_RESIDENTIAL_MAX_DWELL', 1),
     ],
 
+    // Where we work: states whose homes the app shows, searches and mails,
+    // and a box around them (Google address suggestions, map clicks).
+    // NJ statewide + eastern PA (Pike south, Harrisburg/Cumberland east).
+    'service_area' => [
+        'states' => ['NJ', 'PA'],
+        'box' => ['south' => 38.85, 'west' => -77.75, 'north' => 41.80, 'east' => -73.85],
+    ],
+
     // Business timezone: Target Area names use the month the area was
     // created in New Jersey, not UTC.
     'timezone' => env('PIU_TIMEZONE', 'America/New_York'),
@@ -80,6 +88,8 @@ return [
     'zcta' => [
         'layer_url' => env('ZCTA_LAYER_URL', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1'),
         'page_size' => 200,
+        // Two-digit ZIP prefixes to load: NJ 07/08, PA 15-19.
+        'prefixes' => ['07', '08', '15', '16', '17', '18', '19'],
     ],
 
     // All 21 NJ counties: name (uppercase, no "County") => state+county FIPS.

@@ -16,7 +16,7 @@ export type HomeProps = {
     included?: boolean;
     source?: 'suggested' | 'manual';
     /** Relay 03: whether the company may mail this home today. */
-    eligibility?: 'eligible' | 'suppressed' | 'recently_mailed' | null;
+    eligibility?: 'eligible' | 'suppressed' | 'recently_mailed' | 'county_off' | null;
     eligibility_detail?: string | null;
 };
 

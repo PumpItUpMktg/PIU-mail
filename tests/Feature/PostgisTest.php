@@ -3,6 +3,7 @@
 use App\Jobs\ImportParcelPage;
 use App\Models\County;
 use App\Support\DatabaseNotConfiguredException;
+use App\Support\PaCountyList;
 use Database\Seeders\CountySeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -13,10 +14,11 @@ test('piu:check-postgis reports the PostGIS version', function () {
         ->assertSuccessful();
 });
 
-test('all 21 NJ counties are seeded', function () {
+test('all 21 NJ counties and the PA counties are seeded', function () {
     $this->seed(CountySeeder::class);
 
-    expect(County::count())->toBe(21)
+    expect(County::where('state', 'NJ')->count())->toBe(21)
+        ->and(County::where('state', 'PA')->pluck('name')->sort()->values()->all())->toBe(collect(array_keys(PaCountyList::COUNTIES))->sort()->values()->all())
         ->and(County::where('name', 'MORRIS')->value('fips'))->toBe('34027')
         ->and(County::where('name', 'CAPE MAY')->exists())->toBeTrue();
 });

@@ -7,6 +7,7 @@ use App\Http\Controllers\LobWebhookController;
 use App\Maps\GoogleMaps;
 use App\Models\County;
 use App\Models\Tenant;
+use App\Support\PaCountyList;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -52,10 +53,14 @@ class Status extends Command
         $failed = DB::table('failed_jobs')->count();
         $this->line(sprintf('Queue          %d waiting, %d failed', $jobs, $failed));
 
-        $counts = County::query()->selectRaw('status, count(*) AS n')->groupBy('status')->pluck('n', 'status');
-        $loaded = (int) ($counts[CountyStatus::Loaded->value] ?? 0);
-        $this->line(sprintf('Counties       %d/21 loaded%s', $loaded,
-            $counts->except(CountyStatus::Loaded->value)->map(fn ($n, $s) => ", {$n} {$s}")->implode('')));
+        foreach (['NJ', 'PA'] as $state) {
+            $counts = County::query()->where('state', $state)->selectRaw('status, count(*) AS n')->groupBy('status')->pluck('n', 'status');
+            $loaded = (int) ($counts[CountyStatus::Loaded->value] ?? 0);
+            $off = County::query()->where('state', $state)->where('mailing_enabled', false)->orderBy('name')->pluck('name');
+            $this->line(sprintf('Counties %s    %d/%d loaded%s%s', $state, $loaded, $state === 'NJ' ? count((array) config('piu.nj_counties')) : count(PaCountyList::COUNTIES),
+                $counts->except(CountyStatus::Loaded->value)->map(fn ($n, $s) => ", {$n} {$s}")->implode(''),
+                $off->isEmpty() ? '' : '; mailing off: '.$off->implode(', ')));
+        }
 
         $sessions = collect(array_keys(GoogleMaps::MAP_TYPES))->map(fn ($t) => Cache::get(GoogleMaps::SESSION_CACHE.$t));
         $google = match (true) {

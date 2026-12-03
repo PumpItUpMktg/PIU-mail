@@ -83,3 +83,15 @@ test('parcel browser defaults to residential and its filters narrow results', fu
         ->assertCanSeeTableRecords([$commercial])
         ->assertCanNotSeeTableRecords([$built1988]);
 });
+
+test('counties list shows NJ and PA; the mailing switch toggles a county', function () {
+    $bucks = County::where('name', 'BUCKS PA')->first();
+    expect($bucks->mailing_enabled)->toBeFalse();
+
+    $this->actingAs($this->admin);
+    Livewire::test(ListCounties::class)
+        ->assertCanSeeTableRecords([County::where('name', 'MORRIS')->first(), $bucks])
+        ->call('updateTableColumnState', 'mailing_enabled', $bucks->getKey(), true);
+
+    expect($bucks->fresh()->mailing_enabled)->toBeTrue();
+});

@@ -21,7 +21,7 @@ class ImportNjParcels extends Command
     public function handle(ParcelImporter $importer, NjParcelSource $source, ParcelMapper $mapper): int
     {
         $requested = array_map(fn ($c) => County::normalizeName((string) $c), (array) $this->option('county'));
-        $counties = County::query()
+        $counties = County::query()->where('state', 'NJ')
             ->when($requested !== [], fn ($q) => $q->whereIn('name', $requested))
             ->orderBy('name')
             ->get();

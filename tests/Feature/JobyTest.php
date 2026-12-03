@@ -105,7 +105,7 @@ test('PRIVACY: names, phones, emails, notes and custom fields from Joby are neve
 });
 
 test('sync: pages through changed leads, keeps a Done NJ job matched to our home, brand by default, then resumes from the high-water mark', function () {
-    fakeJoby([[jobyLead(['id' => 'lead_a'])], [jobyLead(['id' => 'lead_b', 'state' => 'PA', 'status' => 'Created', 'updated_at' => '2026-11-29T10:00:00Z'])]]);
+    fakeJoby([[jobyLead(['id' => 'lead_a'])], [jobyLead(['id' => 'lead_b', 'state' => 'NY', 'status' => 'Created', 'updated_at' => '2026-11-29T10:00:00Z'])]]);
 
     $stats = app(JobySync::class)->sync($this->tenant->fresh());
 
@@ -114,7 +114,7 @@ test('sync: pages through changed leads, keeps a Done NJ job matched to our home
     expect($a->parcel_id)->toBe($this->home->id)
         ->and($a->brand_id)->toBe($this->spg->id)
         ->and($a->done_at)->not->toBeNull()
-        ->and(JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_b')->value('parcel_id'))->toBeNull() // PA: not ours
+        ->and(JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_b')->value('parcel_id'))->toBeNull() // NY: outside our area
         ->and($this->tenant->fresh()->joby_synced_until->toIso8601String())->toStartWith('2026-11-29T10:00:00');
 
     Http::assertSent(fn (Request $r) => str_contains($r->url(), 'updated_since=2026-06-04') && $r->header('Authorization')[0] === 'Bearer joby_live_SECRET');
@@ -273,6 +273,8 @@ test('the state may come as NJ, N.J. or New Jersey', function () {
         ->and(JobySync::state('N.J.'))->toBe('NJ')
         ->and(JobySync::state(' new jersey '))->toBe('NJ')
         ->and(JobySync::state('PA'))->toBe('PA')
+        ->and(JobySync::state('Pennsylvania'))->toBe('PA')
+        ->and(JobySync::state('Penn.'))->toBe('PA')
         ->and(JobySync::state(null))->toBeNull();
 });
 
@@ -280,7 +282,7 @@ test('All jobs tab: every synced job, searchable and filterable by status; hidde
     fakeJoby([[
         jobyLead(['id' => 'lead_done']),
         jobyLead(['id' => 'lead_est', 'lead_number' => '2002', 'status' => 'Estimate', 'address' => '7 Oak Rd', 'city' => 'Morristown', 'postal_code' => '07960']),
-        jobyLead(['id' => 'lead_pa', 'lead_number' => '3003', 'state' => 'PA', 'address' => '1 Penn St', 'postal_code' => '19104']),
+        jobyLead(['id' => 'lead_ny', 'lead_number' => '3003', 'state' => 'NY', 'address' => '1 Broadway', 'postal_code' => '10004']),
     ]]);
     app(JobySync::class)->sync($this->tenant->fresh());
     $done = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_done')->first();
@@ -291,7 +293,7 @@ test('All jobs tab: every synced job, searchable and filterable by status; hidde
     $this->actingAs($this->office)->get('/joby?tab=all&q=oak')->assertInertia(fn (Assert $p) => $p
         ->has('all.data', 1)->where('all.data.0.number', '2002')->where('all.data.0.can_target', false));
     $this->actingAs($this->office)->get('/joby?tab=all&status=Done')->assertInertia(fn (Assert $p) => $p->has('all.data', 2));
-    $this->actingAs($this->office)->get('/joby?tab=all&q=3003')->assertInertia(fn (Assert $p) => $p->where('all.data.0.nj', false)->where('all.data.0.can_target', false));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=3003')->assertInertia(fn (Assert $p) => $p->where('all.data.0.in_area', false)->where('all.data.0.can_target', false));
 
     $this->actingAs($this->office)->post("/joby/{$done->id}/unhide")->assertRedirect();
     $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->where('inbox.0.id', $done->id));

@@ -28,7 +28,7 @@ class CheckNjParcelsFreshness extends Command
         }
 
         $queued = 0;
-        foreach (County::where('status', CountyStatus::Loaded)->orderBy('name')->get() as $county) {
+        foreach (County::where('state', 'NJ')->where('status', CountyStatus::Loaded)->orderBy('name')->get() as $county) {
             $sourceMax = SourceValues::sourceDate($ranges[$county->name]['pub_max'] ?? null);
             if ($sourceMax === null) {
                 continue;
