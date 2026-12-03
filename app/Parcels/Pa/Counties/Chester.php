@@ -48,7 +48,15 @@ final class Chester extends PaCounty
         $prefix = $luc !== null ? explode('-', $luc)[0] : null;
 
         $class = match (true) {
-            $luc === 'R-10' => self::home(1, DwellingType::SingleFamily),
+            // Codes from the county's item description. R-10 "single family /
+            // cabin" holds twins and rows too (only R-55 townhouses are split
+            // out), so its dwelling_type stays unknown.
+            $luc === 'R-10' => self::home(1),
+            $luc === 'R-55' => self::home(1, DwellingType::Townhouse),
+            $luc === 'R-50' => self::home(1, DwellingType::Condo),
+            $luc === 'R-20' => self::home(2, DwellingType::TwoFamily),
+            $luc === 'R-70', $prefix === 'T' => self::notHome('MH'),
+            in_array($luc, ['R-40', 'R-90'], true) => self::notHome('4C'),
             $prefix === 'V' => self::notHome('1'),
             $prefix === 'F' => self::notHome('3A'),
             $prefix === 'C' => self::notHome('4A'),

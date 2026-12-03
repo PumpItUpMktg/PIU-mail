@@ -12,7 +12,7 @@ use App\Parcels\Pa\PaCounty;
  */
 final class York extends PaCounty
 {
-    private const ONE_DWELLING = ['101', '102', '103', '104', '105', '106', '107', '109'];
+    private const ONE_DWELLING = ['101', '102', '103', '104', '105', '106', '107', '109', '112', '199', '921'];
 
     public const STYLES = [
         'RC' => 'Ranch', 'SL' => 'Split level', 'DP' => 'Duplex', 'CO' => 'Colonial', 'CC' => 'Cape Cod',
@@ -56,13 +56,23 @@ final class York extends PaCounty
         $luc = self::text($a['LUC'] ?? null);
         $style = self::upper($a['STYLE'] ?? null);
 
+        // LUC + STYLE domains published on the layer itself. Style says
+        // attached (HD half duplex = twin, RW row, TH townhouse) even under
+        // a "two-story house" LUC.
+        $attached = in_array($style, ['HD', 'RW', 'TH'], true);
         $class = match (true) {
-            in_array($luc, self::ONE_DWELLING, true) => self::home(1, $style === 'HD' ? DwellingType::Townhouse : DwellingType::SingleFamily),
+            in_array($luc, ['111', '114', '115', '116'], true), in_array($style, ['SW', 'DW'], true) => self::notHome('MH'),
+            in_array($luc, ['113', '118', '119'], true), $style === 'CD' => self::home(1, DwellingType::Condo),
+            in_array($luc, self::ONE_DWELLING, true) => self::home(1, match (true) {
+                $attached => DwellingType::Townhouse,
+                $style === 'DP' => DwellingType::TwoFamily,
+                default => DwellingType::SingleFamily,
+            }) + ($style === 'DP' ? ['dwell_units' => 2] : []),
             $luc === '108' => self::home(1, DwellingType::Townhouse),
-            in_array($luc, ['113', '118', '119'], true) => self::home(1, DwellingType::Condo),
             $luc === '122' => self::home(2, DwellingType::TwoFamily),
             $luc === '123' => self::home(3, DwellingType::ThreeFamily),
             in_array($luc, ['100', '117', '124', '126', '130', '197'], true) => self::notHome('1'),
+            in_array($luc, ['201', '211', '212'], true) => self::notHome('4C'),
             default => self::notHome(match (self::upper($a['CLASS'] ?? null)) {
                 'A' => '4C', 'C' => '4A', 'I' => '4B', 'F' => '3A', 'E' => '15', 'R' => 'R', default => null,
             }),

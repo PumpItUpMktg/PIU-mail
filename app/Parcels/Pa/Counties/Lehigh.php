@@ -54,12 +54,18 @@ final class Lehigh extends PaCounty
         $use = self::text($j['USELAND'] ?? null);
 
         $class = match (true) {
-            $use === '1101', $use === '1105', $use === '1270' => self::home(1, DwellingType::SingleFamily),
+            // USELAND domain on the layer: 1101 detached, 1102 twin, 1103 row,
+            // 1104 end of row, 1105 dwelling + garage apt, 1191-1195 condo,
+            // 1196-1200 PUD (single/garden/townhouse/twin/cluster), 1270 cottage.
+            in_array($use, ['1101', '1105', '1196', '1270'], true) => self::home(1, DwellingType::SingleFamily),
             in_array($use, ['1102', '1103', '1104', '1193', '1194', '1198', '1199'], true) => self::home(1, DwellingType::Townhouse),
-            in_array($use, ['1191', '1192', '1195', '1196', '1197', '1200'], true) => self::home(1, DwellingType::Condo),
+            in_array($use, ['1191', '1192', '1195', '1197', '1200'], true) => self::home(1, DwellingType::Condo),
             in_array($use, ['1132', '1140'], true) => self::home(2, DwellingType::TwoFamily),
             in_array($use, ['1134', '1141'], true) => self::home(3, DwellingType::ThreeFamily),
             in_array($use, ['1136', '1142'], true) => self::home(4),
+            in_array($use, ['1220', '1221'], true) => self::notHome('MH'),
+            in_array($use, ['1143', '1144'], true) => self::notHome('4C'),
+            $use !== null && $use >= '2101' && $use <= '2113' && strlen($use) === 4 => self::notHome('1'),
             default => self::notHome(match (self::upper($j['CLASS'] ?? null)) {
                 'V' => '1', 'C' => '4A', 'I' => '4B', 'A', 'F' => '3A', 'G', 'S', 'P' => '15', 'R' => 'R', default => null,
             }),

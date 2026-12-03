@@ -52,10 +52,17 @@ final class Northampton extends PaCounty
         $ext = self::text($a['EXTERIOR'] ?? null);
 
         $class = match (true) {
-            $luc === '110' => self::home(1, DwellingType::SingleFamily),
-            $luc === '120' => self::home(2, DwellingType::TwoFamily),
+            // "Tax Record Codes and Descriptions": 110 single family (detached
+            // and attached alike: the style names aren't published, so
+            // dwelling_type stays unknown), 210/211 rural with residence,
+            // 120 2-4 family, 151/152 condo, 171/172 mobile home.
+            in_array($luc, ['110', '210', '211'], true) => self::home(1),
+            $luc === '120' => self::home(2),
+            in_array($luc, ['151', '152'], true) => self::home(1, DwellingType::Condo),
+            in_array($luc, ['171', '172'], true) => self::notHome('MH'),
             $luc === null => self::notHome(null),
-            in_array($luc, ['90', '92', '98', '99', '100'], true) => self::notHome('1'),
+            in_array($luc, ['90', '92', '93', '200', '201'], true) => self::notHome('1'),
+            in_array($luc, ['98', '99', '100', '180', '220'], true) => self::notHome('R'),
             $luc[0] === '2' && strlen($luc) === 3 => self::notHome('4C'),
             in_array($luc[0], ['3', '4'], true) && strlen($luc) === 3 => self::notHome('4A'),
             $luc[0] === '5' && strlen($luc) === 3 => self::notHome('4B'),

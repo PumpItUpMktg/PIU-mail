@@ -14,7 +14,31 @@ use App\Parcels\Pa\PaCounty;
 final class Bucks extends PaCounty
 {
     /** @var array<string, array{0: int, 1: DwellingType}> LAND_USE_CODE => one-dwelling kind */
-    public const HOMES = [];
+    /**
+     * Board of Assessment "Land Use Classification Report" (read from search
+     * snippets of the PDF: confirm against it). code => [units, type].
+     *
+     * @var array<string, array{0: int, 1: ?DwellingType}>
+     */
+    public const HOMES = [
+        '1001' => [1, DwellingType::SingleFamily], // conventional
+        '1002' => [1, DwellingType::SingleFamily], // ranch
+        '1003' => [1, DwellingType::SingleFamily], // contemporary
+        '1004' => [1, DwellingType::SingleFamily], // bi-level
+        '1005' => [1, DwellingType::SingleFamily], // split level
+        '1008' => [1, DwellingType::SingleFamily], // cape cod
+        '1010' => [1, DwellingType::SingleFamily], // colonial (new)
+        '1006' => [1, DwellingType::Townhouse],    // townhouse
+        '1023' => [1, DwellingType::Townhouse],    // twin
+        '1064' => [1, DwellingType::Townhouse],    // stacked townhouse, lower
+        '1065' => [1, DwellingType::Townhouse],    // stacked townhouse, upper
+        '1013' => [1, DwellingType::Condo],
+        '1012' => [2, DwellingType::TwoFamily],    // duplex
+    ];
+
+    /** Bucks style names, from the same report. */
+    public const STYLES = ['1001' => 'Conventional', '1002' => 'Ranch', '1003' => 'Contemporary', '1004' => 'Bi-level',
+        '1005' => 'Split level', '1008' => 'Cape Cod', '1010' => 'Colonial'];
 
     public function key(): string
     {
@@ -47,7 +71,16 @@ final class Bucks extends PaCounty
         $code = self::text($a['LAND_USE_CODE'] ?? null);
         $home = $code !== null ? (self::HOMES[$code] ?? null) : null;
 
-        return ($home ? self::home($home[0], $home[1]) : self::notHome($code !== null ? 'R' : null)) + [
+        $other = match (true) {
+            $code === null => null,
+            $code === '1017' => 'MH',
+            $code === '1011' => '4C',
+            $code === '2100' => '1',
+            default => 'R',
+        };
+
+        return ($home ? self::home($home[0], $home[1]) : self::notHome($other)) + [
+            'style' => $code !== null ? (self::STYLES[$code] ?? null) : null,
             'municipality' => self::upper($a['MUNICIPALITY'] ?? null),
             'site_address' => self::address($a['ADDRESS'] ?? null),
             'prop_use' => $code,

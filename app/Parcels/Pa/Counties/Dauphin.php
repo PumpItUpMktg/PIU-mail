@@ -15,7 +15,22 @@ use App\Parcels\Pa\PaJoin;
 final class Dauphin extends PaCounty
 {
     /** @var array<string, array{0: int, 1: DwellingType}> py_use_code => home */
-    public const HOMES = [];
+    /**
+     * The county's own "Tax Assessment Land Use Codes" table
+     * (DC_TAX_LANDUSE_CODES). R01-R06/R08/R10/R33 are one dwelling by
+     * stories, attached or not (Harrisburg rows sit in R03): type unknown.
+     *
+     * @var array<string, array{0: int, 1: ?DwellingType}>
+     */
+    public const HOMES = [
+        'R01' => [1, null], 'R02' => [1, null], 'R03' => [1, null], 'R04' => [1, null], 'R33' => [1, null],
+        'R05' => [1, null], 'R06' => [1, null], 'R08' => [1, null], 'R10' => [1, null], 'E19' => [1, null],
+        'R07' => [1, DwellingType::Condo],
+    ];
+
+    public const STYLES = ['R05' => 'Split level', 'R06' => 'Bi-level'];
+
+    public const STORIES = ['R01' => 1.0, 'R02' => 1.5, 'R03' => 2.0, 'R33' => 2.5, 'R04' => 3.0];
 
     public function key(): string
     {
@@ -59,9 +74,19 @@ final class Dauphin extends PaCounty
         $land = self::int($a['land'] ?? null);
         $bldg = self::int($a['building'] ?? null);
 
-        return ($home ? self::home($home[0], $home[1]) : self::notHome(match ($code[0] ?? null) {
-            'L' => '1', 'C' => '4A', 'I' => '4B', 'E' => '15', 'F', 'A' => '3A', 'R' => 'R', default => null,
-        })) + [
+        $other = match (true) {
+            $code === null => null,
+            in_array($code, ['R09', 'L13', 'C14'], true) => 'MH',
+            in_array($code, ['R12', 'R13'], true) => '4C',
+            in_array($code, ['L01', 'L02', 'L03', 'L04', 'L14'], true) => '1',
+            default => match ($code[0]) {
+                'L' => '1', 'C' => '4A', 'I' => '4B', 'E' => '15', 'F', 'A' => '3A', default => 'R',
+            },
+        };
+
+        return ($home ? self::home($home[0], $home[1]) : self::notHome($other)) + [
+            'style' => $code !== null ? (self::STYLES[$code] ?? null) : null,
+            'stories' => $code !== null ? (self::STORIES[$code] ?? null) : null,
             'municipality' => self::upper($a['MUNICIPALITY'] ?? null),
             'site_address' => self::address($a['house_number'] ?? null, $a['prefix_directional'] ?? null, $a['street_name'] ?? null, $a['street_suffix'] ?? null),
             'prop_use' => $code,

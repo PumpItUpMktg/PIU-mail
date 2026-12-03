@@ -15,7 +15,19 @@ use App\Parcels\Pa\PaJoin;
 final class Berks extends PaCounty
 {
     /** @var list<string> CAMA LUC codes that are one dwelling (with LIVUNITS = 1) */
-    public const ONE_DWELLING = [];
+    /**
+     * CAMA LUC (Berks "CAMA Exports Metadata", read from search snippets:
+     * confirm against the PDF). The code carries family, stories and
+     * material; an R suffix is row, a P suffix a pool.
+     */
+    public const DETACHED = ['101', '102', '103', '105', '105A', '105B', '106', '107', '111', '112', '113', '115', '117', '121A'];
+
+    /** Twins ("1 family ... double"). */
+    public const TWIN = ['149', '161', '162'];
+
+    /** EXTWALL codes. */
+    public const EXTERIORS = ['1' => 'Frame', '2' => 'Block', '3' => 'Stucco', '4' => 'Aluminum/vinyl', '5' => 'Composition',
+        '6' => 'Asbestos', '7' => 'Brick', '8' => 'Stone', '9' => 'Masonry/frame'];
 
     public function key(): string
     {
@@ -61,8 +73,20 @@ final class Berks extends PaCounty
         $units = self::int($j['LIVUNITS'] ?? null);
         $ext = self::text($j['EXTWALL'] ?? null);
 
+        $base = $luc !== null ? (string) preg_replace('/[PR]$/', '', $luc) : null;
+        $row = $luc !== null && str_ends_with($luc, 'R');
+        $one = $units === null || $units === 1;
+
         $class = match (true) {
-            $luc !== null && in_array($luc, self::ONE_DWELLING, true) && ($units === null || $units === 1) => self::home(1, DwellingType::SingleFamily),
+            $base === null => self::notHome(match (self::upper($a['CLASS'] ?? null)) {
+                'R' => 'R', 'C' => '4A', 'I' => '4B', 'A', 'F' => '3A', 'E' => '15', default => null,
+            }),
+            in_array($base, ['148', '144', '145', '146', '147'], true) => self::notHome('MH'),
+            in_array($base, ['151', '152'], true) => self::home(1, DwellingType::Condo),
+            in_array($base, self::DETACHED, true) && $one => self::home(1, $row ? DwellingType::Townhouse : DwellingType::SingleFamily),
+            in_array($base, self::TWIN, true) && $one => self::home(1, DwellingType::Townhouse),
+            in_array($base, ['132', '133', '138'], true) && $units !== null && $units >= 2 && $units <= 4 => self::home($units, $units === 2 ? DwellingType::TwoFamily : ($units === 3 ? DwellingType::ThreeFamily : null)),
+            in_array($base, ['100A', '100B'], true) => self::notHome('1'),
             default => self::notHome(match (self::upper($a['CLASS'] ?? null)) {
                 'R' => 'R', 'C' => '4A', 'I' => '4B', 'A', 'F' => '3A', 'E' => '15', default => null,
             }),
@@ -76,6 +100,7 @@ final class Berks extends PaCounty
             'yr_constr' => self::year($j['YRBLT'] ?? null),
             'stories' => self::stories($j['STORIES'] ?? null),
             'exterior_code' => $ext,
+            'exterior' => $ext !== null ? (self::EXTERIORS[$ext] ?? null) : null,
             'calc_acre' => self::decimal($a['ACREAGE'] ?? null),
             'land_val' => self::int($a['VALULAND'] ?? null),
             'imprvt_val' => self::int($a['VALUBLDG'] ?? null),
