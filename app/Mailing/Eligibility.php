@@ -60,9 +60,10 @@ final class Eligibility
 
         $off = County::mailingDisabledKeys();
         if ($off !== []) {
+            $labels = County::query()->whereIn('name', $off)->get()->mapWithKeys(fn (County $c) => [$c->name => $c->label()]);
             foreach (array_chunk($parcelIds, 1000) as $ids) {
                 foreach (Parcel::query()->whereIn('id', $ids)->whereIn('county', $off)->pluck('county', 'id') as $parcelId => $county) {
-                    $result[$parcelId] = ['status' => self::COUNTY_OFF, 'detail' => 'Mailing is not switched on yet for '.County::where('name', $county)->first()?->label()];
+                    $result[$parcelId] = ['status' => self::COUNTY_OFF, 'detail' => 'Mailing is not switched on yet for '.($labels[$county] ?? $county)];
                 }
             }
         }
