@@ -21,7 +21,7 @@ final class ParcelUpserter
     /** @var list<string> */
     public const COLUMNS = [
         'pcl_guid', 'pams_pin', 'pin_nodup', 'gis_pin', 'cd_code', 'block', 'lot', 'qcode',
-        'county', 'municipality', 'site_address',
+        'county', 'state', 'municipality', 'site_address',
         'prop_class', 'prop_use', 'dwell_units', 'comm_units',
         'yr_constr', 'bldg_desc_raw', 'stories', 'exterior_code', 'exterior', 'style_code', 'style',
         'garage_cars', 'garage_type', 'dwelling_type', 'bldg_class',

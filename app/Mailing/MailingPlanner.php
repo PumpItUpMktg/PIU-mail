@@ -36,7 +36,7 @@ final class MailingPlanner
     /**
      * What a mailing would cost, shown before Office confirms.
      *
-     * @return array{homes: int, blocked: array{suppressed: int, recently_mailed: int}, price_per_card: float, postcards: float, verification_max: float, total_max: float}
+     * @return array{homes: int, blocked: array{suppressed: int, recently_mailed: int, county_off: int}, price_per_card: float, postcards: float, verification_max: float, total_max: float}
      */
     public function estimate(TargetArea $area, PostcardDesign $design, CarbonImmutable $mailDate): array
     {
@@ -48,7 +48,7 @@ final class MailingPlanner
 
         return [
             'homes' => $homes,
-            'blocked' => ['suppressed' => $counts[Eligibility::SUPPRESSED], 'recently_mailed' => $counts[Eligibility::RECENTLY_MAILED]],
+            'blocked' => ['suppressed' => $counts[Eligibility::SUPPRESSED], 'recently_mailed' => $counts[Eligibility::RECENTLY_MAILED], 'county_off' => $counts[Eligibility::COUNTY_OFF]],
             'price_per_card' => $price,
             'postcards' => $postcards,
             'verification_max' => $verification,   // $0 while inside Lob's free 300 a month

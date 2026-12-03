@@ -3,6 +3,7 @@
 namespace App\Mailing;
 
 use App\Enums\MailingStatus;
+use App\Models\County;
 use App\Models\MailingRecipient;
 use App\Models\Parcel;
 use App\Models\Suppression;
@@ -18,9 +19,12 @@ use Illuminate\Support\Facades\DB;
  *                     brand), not expired; matched by parcel or street + ZIP;
  *  - recently_mailed: the company (ANY brand) has a non-cancelled mailing to it
  *                     within cap days before or after the date;
+ *  - county_off:      the home's county has mailing switched off (PA counties
+ *                     whose data we may not mail from yet, /admin > Counties);
  *  - eligible:        otherwise.
  *
- * Suppression wins over recently mailed when both apply. Relay 04 must send
+ * County off wins over everything (nothing can be sent there); suppression
+ * wins over recently mailed when both apply. Relay 04 must send
  * only to eligible homes.
  */
 final class Eligibility
@@ -30,6 +34,8 @@ final class Eligibility
     public const SUPPRESSED = 'suppressed';
 
     public const RECENTLY_MAILED = 'recently_mailed';
+
+    public const COUNTY_OFF = 'county_off';
 
     /**
      * @param  list<string>  $parcelIds
@@ -52,6 +58,15 @@ final class Eligibility
             }
         }
 
+        $off = County::mailingDisabledKeys();
+        if ($off !== []) {
+            foreach (array_chunk($parcelIds, 1000) as $ids) {
+                foreach (Parcel::query()->whereIn('id', $ids)->whereIn('county', $off)->pluck('county', 'id') as $parcelId => $county) {
+                    $result[$parcelId] = ['status' => self::COUNTY_OFF, 'detail' => 'Mailing is not switched on yet for '.County::where('name', $county)->first()?->label()];
+                }
+            }
+        }
+
         return $result;
     }
 
@@ -65,7 +80,7 @@ final class Eligibility
 
     /**
      * @param  Collection<string, array{status: string, detail: string|null}>  $result
-     * @return array{eligible: int, suppressed: int, recently_mailed: int}
+     * @return array{eligible: int, suppressed: int, recently_mailed: int, county_off: int}
      */
     public static function counts(Collection $result): array
     {
@@ -75,6 +90,7 @@ final class Eligibility
             self::ELIGIBLE => (int) ($by[self::ELIGIBLE] ?? 0),
             self::SUPPRESSED => (int) ($by[self::SUPPRESSED] ?? 0),
             self::RECENTLY_MAILED => (int) ($by[self::RECENTLY_MAILED] ?? 0),
+            self::COUNTY_OFF => (int) ($by[self::COUNTY_OFF] ?? 0),
         ];
     }
 

@@ -8,6 +8,7 @@ use App\Jobs\ImportParcelPage;
 use App\Models\County;
 use App\Models\ImportReport;
 use App\Models\ImportReportPage;
+use App\Parcels\Pa\PaParcelFeed;
 use App\Parcels\Source\NjParcelSource;
 use App\Parcels\Source\SourcePage;
 use App\Parcels\Source\SourceRequestException;
@@ -18,6 +19,10 @@ use Illuminate\Support\Facades\Log;
  * Orchestrates a county import: one report per run, one queued job per page
  * (each page job queues the next), then a finalize step (ZCTA join + totals).
  * Each county is its own chain, so one county failing never stops another.
+ *
+ * New Jersey counties read the NJOGIS composite (NjParcelSource +
+ * ParcelMapper); Pennsylvania counties read their own county layers through
+ * PaParcelFeed. Paging, splitting and degraded outlines are shared.
  */
 class ParcelImporter
 {
@@ -26,6 +31,7 @@ class ParcelImporter
         private readonly ParcelMapper $mapper,
         private readonly ParcelUpserter $upserter,
         private readonly ZctaJoiner $zcta,
+        private readonly PaParcelFeed $pa,
     ) {}
 
     public function start(County $county, string $trigger = 'manual'): ImportReport
@@ -70,13 +76,13 @@ class ParcelImporter
 
         if ($offset === 0 && $report->expected_count === null) {
             $report->update([
-                'source_layer_version' => $this->source->layerVersion(),
-                'expected_count' => $this->source->count($county),
+                'source_layer_version' => $this->pa->handles($county) ? $this->pa->layerVersion($county) : $this->source->layerVersion(),
+                'expected_count' => $this->pa->handles($county) ? $this->pa->count($county) : $this->source->count($county),
             ]);
         }
 
         try {
-            $page = $this->source->page($county, $offset, $limit);
+            $page = $this->fetch($county, $offset, $limit);
         } catch (SourceRequestException $e) {
             if ($limit > 1) {
                 $half = intdiv($limit, 2);
@@ -97,7 +103,7 @@ class ParcelImporter
         $keep = [];
 
         foreach ($page->features as $feature) {
-            $mapped = $this->mapper->map($feature);
+            $mapped = $this->pa->handles($county) ? $this->pa->map($county, $feature) : $this->mapper->map($feature);
             if ($classes !== [] && ! in_array($mapped->columns['prop_class'], $classes, true)) {
                 $stats->skip($mapped);
 
@@ -138,7 +144,7 @@ class ParcelImporter
     {
         foreach (['simplified' => 'simplified', 'none' => 'unavailable'] as $mode => $note) {
             try {
-                $page = $this->source->page($county, $offset, 1, $mode);
+                $page = $this->fetch($county, $offset, 1, $mode);
             } catch (SourceRequestException) {
                 continue;
             }
@@ -157,6 +163,13 @@ class ParcelImporter
         }
 
         throw $original;
+    }
+
+    private function fetch(string $county, int $offset, int $limit, string $geometry = 'full'): SourcePage
+    {
+        return $this->pa->handles($county)
+            ? $this->pa->page($county, $offset, $limit, $geometry)
+            : $this->source->page($county, $offset, $limit, $geometry);
     }
 
     public function finalize(ImportReport $report): void

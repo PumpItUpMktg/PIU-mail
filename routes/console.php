@@ -8,6 +8,13 @@ Schedule::command('piu:check-nj-parcels-freshness')
     ->withoutOverlapping()
     ->onOneServer();
 
+// Pennsylvania county layers publish no single "republished" date, and the
+// counties update weekly to monthly: re-import every loaded PA county monthly.
+Schedule::command('piu:import-pa-parcels --refresh')
+    ->monthlyOn(2, '03:41')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Proves the scheduler is running (read by `php artisan piu:status`).
 Schedule::command('piu:scheduler-heartbeat')->everyFifteenMinutes();
 

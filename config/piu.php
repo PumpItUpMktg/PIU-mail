@@ -80,6 +80,8 @@ return [
     'zcta' => [
         'layer_url' => env('ZCTA_LAYER_URL', 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1'),
         'page_size' => 200,
+        // Two-digit ZIP prefixes to load: NJ 07/08, PA 15-19.
+        'prefixes' => ['07', '08', '15', '16', '17', '18', '19'],
     ],
 
     // All 21 NJ counties: name (uppercase, no "County") => state+county FIPS.

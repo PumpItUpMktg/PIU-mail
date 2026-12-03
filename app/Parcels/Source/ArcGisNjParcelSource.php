@@ -2,17 +2,15 @@
 
 namespace App\Parcels\Source;
 
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\PendingRequest;
-use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 
 /**
  * Pages the NJOGIS parcel composite over ArcGIS REST (no GDAL needed).
  */
 class ArcGisNjParcelSource implements NjParcelSource
 {
+    use ArcGisHttp;
+
     /** ~5 m at NJ's latitude. */
     public const SIMPLIFY_DEGREES = 0.00005;
 
@@ -22,6 +20,11 @@ class ArcGisNjParcelSource implements NjParcelSource
         private readonly string $countyField = 'COUNTY',
         private readonly int $maxResponseBytes = 16 * 1024 * 1024,
     ) {}
+
+    protected function sourceLabel(): string
+    {
+        return 'NJ parcel source';
+    }
 
     public function layerInfo(): array
     {
@@ -120,81 +123,4 @@ class ArcGisNjParcelSource implements NjParcelSource
         return "UPPER({$this->countyField}) = '{$value}'";
     }
 
-    /**
-     * @param  array<string, mixed>  $query
-     * @return array<string, mixed>
-     */
-    private function get(string $url, array $query, string $operation): array
-    {
-        try {
-            $response = $this->http()->get($url, $query);
-        } catch (ConnectionException $e) {
-            throw new SourceRequestException("NJ parcel source {$operation}: connection failed ({$e->getMessage()})");
-        }
-
-        return $this->decode($response, $operation);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function decode(Response $response, string $operation): array
-    {
-        if (! $response->successful()) {
-            // Deliberately no body: it could contain owner fields.
-            throw new SourceRequestException("NJ parcel source {$operation}: HTTP {$response->status()}");
-        }
-
-        $json = json_decode($this->readCapped($response, $operation), true);
-        if (! is_array($json)) {
-            throw new SourceRequestException("NJ parcel source {$operation}: response was not JSON");
-        }
-
-        if (isset($json['error'])) {
-            $code = $json['error']['code'] ?? '?';
-            $message = mb_substr((string) ($json['error']['message'] ?? 'unknown'), 0, 200);
-            throw new SourceRequestException("NJ parcel source {$operation}: ArcGIS error {$code}: {$message}");
-        }
-
-        return $json;
-    }
-
-    /**
-     * Read the body as a stream and stop as soon as it passes the size cap,
-     * before it can exhaust the worker's memory. A huge page (Ocean's coastal
-     * parcels reached 132 MB per 2,000 records) then fails fast and the
-     * importer fetches it in smaller pieces instead.
-     */
-    private function readCapped(Response $response, string $operation): string
-    {
-        $stream = $response->toPsrResponse()->getBody();
-        if ($stream->isSeekable()) {
-            $stream->rewind();
-        }
-
-        $body = '';
-        while (! $stream->eof()) {
-            $body .= $stream->read(1024 * 1024);
-            if (strlen($body) > $this->maxResponseBytes) {
-                $stream->close();
-                $mb = round($this->maxResponseBytes / 1024 / 1024, 1);
-
-                throw new SourceRequestException("NJ parcel source {$operation}: response too large (over {$mb} MB)");
-            }
-        }
-
-        return $body;
-    }
-
-    private function http(): PendingRequest
-    {
-        return Http::timeout($this->timeout)
-            ->connectTimeout(20)
-            ->withOptions(['stream' => true, 'read_timeout' => 60])
-            ->acceptJson()
-            ->withUserAgent('PIU-mail parcel importer')
-            // Retry brief connection blips, but not timeouts: a page that timed
-            // out will time out again, and the importer splits it instead.
-            ->retry(3, 2000, fn ($e) => ! str_contains($e->getMessage(), 'timed out'), throw: false);
-    }
 }
