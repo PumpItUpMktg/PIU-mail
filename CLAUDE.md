@@ -400,6 +400,33 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   its `home_owners` row, and later uploads skip it. The business must stop
   disclosing within 10 business days of a notice.
 
+## Automatic Target Areas (owner decision 2026-12-12, "go broad for now")
+- **Which jobs:** a Joby job that is Done, in our service area, matched to a home,
+  not hidden, with no Target Area yet, finished on or after the company's
+  `tenants.auto_areas_since` (set by the migration, and for a new company when it
+  is made), and PAID (`joby_jobs.revenue`, total minus balance) over
+  `PIU_AUTO_AREA_MIN_PAID` ($750). Any job type for now; refine later.
+- **Money check:** each `piu:sync-joby` run checks at most `per_run` (50) such jobs,
+  one Joby invoice call each, oldest-checked first; a job under the line is
+  looked at again every `recheck_hours` (6) for `check_days` (30), then dropped.
+  `money_checked_at`, `auto_area_queued_at`, `auto_area_note` live on joby_jobs.
+- **The area (CreateAutoTargetArea, queued, one at a time):** built like a hand-made
+  one from the job's home and brand, then trimmed to the best
+  `PIU_AUTO_AREA_MAX_HOMES` (50) mailable look-alikes (score, then nearest). Status
+  Pending approval; creator is the job's tech if their login is linked to Joby
+  (`users.joby_field_worker_id`), else the company's switched-off "Auto" login.
+  `target_areas.auto_steps` holds job, paid, homes and the step states. No brand
+  or no location: nothing is made, the reason goes in `auto_area_note`.
+- **Then (PrepareAutoTargetArea):** starts a Tracerfy trace of the homes the
+  confirm press would send (waits while another trace runs, gives up after
+  `max_wait_hours` 12), then a ZeroBounce check of the kept emails. Spending
+  steps are started once and never retried; a step that can't run (no key,
+  practice mode, nothing to send) is noted on the area for Office to run by hand.
+- **Office:** the `owners` policy lets Office trace, check emails and review names
+  on an automatic area while it is Pending approval (hand-made ones still only
+  once Approved). Approve and schedule work as before. NOTHING is ever mailed
+  automatically; only scheduling a mailing sends to Lob.
+
 ## Joby connector + attribution (relay 05)
 
 Owner decisions 2026-12-01: inbox with one-click Target Areas (not automatic

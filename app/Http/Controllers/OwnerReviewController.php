@@ -69,8 +69,8 @@ class OwnerReviewController extends Controller
         return Inertia::render('TargetAreas/Owners', [
             'area' => ['id' => $area->id, 'name' => $area->name],
             'homes' => $homes,
-            'canReview' => $request->user()->can('mail', $area),
-            'emailCheck' => $request->user()->can('mail', $area) ? [
+            'canReview' => $request->user()->can('owners', $area),
+            'emailCheck' => $request->user()->can('owners', $area) ? [
                 'to_check' => $checks->plan($area)['count'],
                 'has_key' => Tenant::query()->find($area->tenant_id)?->zerobounceKey() !== null,
                 'recheck_days' => (int) config('piu.zerobounce.recheck_days'),
@@ -83,7 +83,7 @@ class OwnerReviewController extends Controller
     public function zerobounceBalance(string $id): JsonResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $key = Tenant::query()->find($area->tenant_id)?->zerobounceKey();
         if ($key === null) {
             return response()->json(['balance' => null, 'error' => 'No ZeroBounce API key is saved for this company.']);
@@ -99,7 +99,7 @@ class OwnerReviewController extends Controller
     public function checkEmails(Request $request, EmailChecks $checks, string $id): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $data = $request->validate(['emails' => ['required', 'integer', 'min:1']]);
         try {
             $n = $checks->start($area, (int) $data['emails']);
@@ -146,7 +146,7 @@ class OwnerReviewController extends Controller
     public function edit(Request $request, TracerfyCsv $csv, string $id, string $parcelId): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $row = collect($csv->rows($area))->firstWhere('piu_parcel_id', $parcelId);
         abort_if($row === null, 404);
         $owner = HomeOwner::query()->where('parcel_id', $parcelId)->firstOrFail();
@@ -237,7 +237,7 @@ class OwnerReviewController extends Controller
     public function update(Request $request, TracerfyCsv $csv, string $id): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $data = $request->validate(['approved' => ['present', 'array'], 'approved.*' => ['string']]);
 
         $ids = array_column($csv->rows($area), 'piu_parcel_id');

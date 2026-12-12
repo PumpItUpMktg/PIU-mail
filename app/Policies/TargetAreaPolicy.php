@@ -78,6 +78,17 @@ class TargetAreaPolicy
         return $this->sameCompany($user, $area) && $user->role->canSendMailings() && $area->status === TargetAreaStatus::Approved;
     }
 
+    /**
+     * Trace owners, check emails and review owner names: as for mailing, and
+     * also on an automatic area waiting for approval, so Office can review the
+     * names before approving it (owner decision 2026-12-12).
+     */
+    public function owners(User $user, TargetArea $area): bool
+    {
+        return $this->mail($user, $area) || ($this->sameCompany($user, $area) && $user->role->canSendMailings()
+            && $area->auto_steps !== null && $area->status === TargetAreaStatus::PendingApproval);
+    }
+
     public function delete(User $user, TargetArea $area): bool
     {
         return $this->sameCompany($user, $area) && $this->isOffice($user) && $area->status === TargetAreaStatus::Draft;

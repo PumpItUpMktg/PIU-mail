@@ -120,6 +120,21 @@ return [
     // recent-use data costs extra) and adds when the inbox was last used. Each
     // company saves its key in admin > Tenants; ZEROBOUNCE_API_KEY is a fallback
     // for ONE company only. An email checked within recheck_days isn't resent.
+    // Auto Target Areas (owner decision 2026-12-12): every finished Joby job
+    // with more than min_paid paid (all job types for now) gets a Target Area
+    // of up to max_homes mailable look-alikes in Pending approval, then
+    // Tracerfy and ZeroBounce run on it. Nothing is ever mailed by itself.
+    'auto_areas' => [
+        'min_paid' => (float) env('PIU_AUTO_AREA_MIN_PAID', 750),
+        'max_homes' => (int) env('PIU_AUTO_AREA_MAX_HOMES', 50),
+        'search_homes' => 200,   // look-alikes searched before keeping the best mailable ones
+        'check_days' => 30,      // keep checking an unpaid finished job's money this long
+        'recheck_hours' => 6,
+        'per_run' => 50,         // jobs whose money is checked per Joby sync
+        'wait_minutes' => 5,     // between looks while a trace runs or waits its turn
+        'max_wait_hours' => 12,
+    ],
+
     'zerobounce' => [
         'base_url' => env('ZEROBOUNCE_BASE_URL', 'https://api.zerobounce.net'),
         'key' => env('ZEROBOUNCE_API_KEY'),

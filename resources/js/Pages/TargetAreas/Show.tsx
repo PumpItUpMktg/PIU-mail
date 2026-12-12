@@ -26,11 +26,22 @@ type Area = {
     lng: number;
     approver: string | null;
     approved_at: string | null;
+    auto: { job: string | number | null; paid: number; homes: number; trace: string; emails: string } | null;
 };
 
 type Check = { eligible: number; suppressed: number; recently_mailed: number; county_off?: number; as_of: string };
 type Event = { event: string; user: string | null; note: string | null; at: string | null };
-type Can = { update: boolean; editSubdivision: boolean; delete: boolean; submit: boolean; approve: boolean; sendBack: boolean; archive: boolean; mail: boolean };
+type Can = {
+    update: boolean;
+    editSubdivision: boolean;
+    delete: boolean;
+    submit: boolean;
+    approve: boolean;
+    sendBack: boolean;
+    archive: boolean;
+    mail: boolean;
+    owners: boolean;
+};
 
 const STATUS: Record<string, { label: string; cls: string }> = {
     draft: { label: 'Draft', cls: 'bg-slate-100 text-slate-700' },
@@ -74,7 +85,11 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
 
     const toggle = (home: Home) => {
         if (!can.update) return;
-        router.post(`/target-areas/${area.id}/homes`, { parcel_id: home.properties.id, included: home.properties.included === false }, { preserveScroll: true, preserveState: true });
+        router.post(
+            `/target-areas/${area.id}/homes`,
+            { parcel_id: home.properties.id, included: home.properties.included === false },
+            { preserveScroll: true, preserveState: true },
+        );
     };
 
     const setMany = (ids: string[], include: boolean) => {
@@ -97,7 +112,9 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                     <div>
                         <h1 className="font-mono text-xl font-semibold break-all text-slate-900">{area.name}</h1>
                         <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[area.status]?.cls ?? ''}`}>{STATUS[area.status]?.label ?? area.status}</span>
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[area.status]?.cls ?? ''}`}>
+                                {STATUS[area.status]?.label ?? area.status}
+                            </span>
                             {showBrands && `${area.brand} · `}created by {area.creator} on {area.created_at}
                             {area.approver && ` · approved by ${area.approver} on ${area.approved_at}`}
                         </p>
@@ -159,19 +176,37 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                         )}
                         {errors.note && <span className="w-full text-red-700">{errors.note}</span>}
                         {can.archive && (
-                            <button onClick={() => confirm(`Archive ${area.name}?`) && act('archive')} className="rounded border border-slate-300 px-3 py-1.5">
+                            <button
+                                onClick={() => confirm(`Archive ${area.name}?`) && act('archive')}
+                                className="rounded border border-slate-300 px-3 py-1.5"
+                            >
                                 Archive
                             </button>
                         )}
-                        {area.status === 'draft' && !can.approve && <span className="text-slate-500">Office approves before anything is mailed.</span>}
+                        {area.status === 'draft' && !can.approve && (
+                            <span className="text-slate-500">Office approves before anything is mailed.</span>
+                        )}
                     </section>
                 )}
 
                 <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
                     <div className="space-y-2">
-                        <ParcelMap basemaps={basemaps} center={[area.lat, area.lng]} zoom={16} marks={marks} fitKey={area.id} onClick={onMapClick} className="h-[60dvh] overflow-hidden rounded border border-slate-200" />
+                        <ParcelMap
+                            basemaps={basemaps}
+                            center={[area.lat, area.lng]}
+                            zoom={16}
+                            marks={marks}
+                            fitKey={area.id}
+                            onClick={onMapClick}
+                            className="h-[60dvh] overflow-hidden rounded border border-slate-200"
+                        />
                         <Legend />
-                        {can.update && <MatchGroups homes={homes.features.map((h) => ({ home: h, selected: h.properties.included !== false }))} onSet={setMany} />}
+                        {can.update && (
+                            <MatchGroups
+                                homes={homes.features.map((h) => ({ home: h, selected: h.properties.included !== false }))}
+                                onSet={setMany}
+                            />
+                        )}
                     </div>
 
                     <div className="space-y-4">
@@ -201,18 +236,40 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
 
                         {can.editSubdivision && (
                             <form
-                                onSubmit={(e) => (e.preventDefault(), router.patch(`/target-areas/${area.id}`, { subdivision }, { preserveScroll: true }))}
+                                onSubmit={(e) => (
+                                    e.preventDefault(),
+                                    router.patch(`/target-areas/${area.id}`, { subdivision }, { preserveScroll: true })
+                                )}
                                 className="space-y-2 rounded border border-slate-200 bg-white p-3 text-sm"
                             >
                                 <label className="block">
                                     <span className="text-slate-700">Subdivision (renames the area)</span>
-                                    <input value={subdivision} onChange={(e) => setSubdivision(e.target.value)} maxLength={60} className="mt-1 w-full rounded border border-slate-300 px-3 py-2" />
+                                    <input
+                                        value={subdivision}
+                                        onChange={(e) => setSubdivision(e.target.value)}
+                                        maxLength={60}
+                                        className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                                    />
                                 </label>
                                 <button className="rounded bg-slate-900 px-3 py-1.5 text-white">Rename</button>
                             </form>
                         )}
 
-                        {(can.mail || owners.named > 0) && <OwnerNamesPanel areaId={area.id} owners={owners} canUpload={can.mail} />}
+                        {area.auto && (
+                            <section className="space-y-1 rounded border border-sky-200 bg-sky-50 p-3 text-sm text-slate-800">
+                                <p className="font-medium">
+                                    Made automatically from Joby job #{area.auto.job} ($
+                                    {area.auto.paid.toLocaleString(undefined, { maximumFractionDigits: 0 })} paid) with {area.auto.homes} homes.
+                                </p>
+                                <p>Owner trace: {area.auto.trace}</p>
+                                <p>Email check: {area.auto.emails}</p>
+                                <p className="text-slate-600">
+                                    Edit the homes, review owner names, then approve and send. Nothing is mailed by itself.
+                                </p>
+                            </section>
+                        )}
+
+                        {(can.owners || owners.named > 0) && <OwnerNamesPanel areaId={area.id} owners={owners} canUpload={can.owners} />}
 
                         {(area.status === 'approved' || mailings.length > 0) && (
                             <MailingPanel areaId={area.id} canMail={can.mail} mailings={mailings} designs={designs} lob={lob} />
@@ -224,7 +281,8 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                                 <ol className="space-y-1.5">
                                     {history.map((h, i) => (
                                         <li key={i} className="text-slate-700">
-                                            <span className="font-medium">{h.event}</span> · {h.user ?? 'system'} · <span className="text-slate-500">{h.at}</span>
+                                            <span className="font-medium">{h.event}</span> · {h.user ?? 'system'} ·{' '}
+                                            <span className="text-slate-500">{h.at}</span>
                                             {h.note && <div className="text-slate-600">“{h.note}”</div>}
                                         </li>
                                     ))}
@@ -274,9 +332,17 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                                         <td className="px-3 py-2">{p.municipality}</td>
                                         <td className="hidden px-3 py-2 md:table-cell">{p.summary}</td>
                                         <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{money(p.net_value)}</td>
-                                        <td className="px-3 py-2 text-right tabular-nums">{p.source === 'manual' ? 'added' : Math.round(p.score ?? 0)}</td>
+                                        <td className="px-3 py-2 text-right tabular-nums">
+                                            {p.source === 'manual' ? 'added' : Math.round(p.score ?? 0)}
+                                        </td>
                                         <td className="hidden px-3 py-2 text-xs sm:table-cell">
-                                            {p.included === false ? '' : isBlocked(h) ? <span className="text-violet-800">Won't mail: {p.eligibility_detail}</span> : 'OK'}
+                                            {p.included === false ? (
+                                                ''
+                                            ) : isBlocked(h) ? (
+                                                <span className="text-violet-800">Won't mail: {p.eligibility_detail}</span>
+                                            ) : (
+                                                'OK'
+                                            )}
                                         </td>
                                         <td className="px-3 py-2 text-right">
                                             {can.update && (
