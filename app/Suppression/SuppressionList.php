@@ -4,6 +4,7 @@ namespace App\Suppression;
 
 use App\Enums\SuppressionReason;
 use App\Models\Brand;
+use App\Models\HomeOwner;
 use App\Models\Parcel;
 use App\Models\Suppression;
 use App\Models\User;
@@ -77,6 +78,25 @@ final class SuppressionList
     {
         if ($brand !== null && $brand->tenant_id !== $tenantId) {
             throw new InvalidArgumentException('That brand belongs to another company.');
+        }
+
+        // Daniel's Law (N.J.S.A. 56:8-166.1): a covered person's notice must be
+        // honoured within 10 business days. The home is never mailed again (no
+        // expiry, every brand) and the company's stored owner name, phones and
+        // emails for it are deleted. A lead already in Joby is removed in Joby by hand.
+        if ($reason === SuppressionReason::DanielsLaw) {
+            $brand = null;
+            $expiresOn = null;
+            $parcelIds = array_filter([$parcelId]);
+            if ($key !== null && $key !== '') {
+                [$street, $zip] = explode('|', $key) + [null, null];
+                $parcelIds = array_merge($parcelIds, Parcel::query()->where('site_zip', $zip)
+                    ->where('site_address', 'like', explode(' ', (string) $street)[0].' %')->get(['id', 'site_address', 'site_zip'])
+                    ->filter(fn (Parcel $p) => Suppression::keyFor($p->site_address, $p->site_zip) === $key)->pluck('id')->all());
+            }
+            if ($parcelIds !== []) {
+                HomeOwner::withoutGlobalScopes()->where('tenant_id', $tenantId)->whereIn('parcel_id', array_unique($parcelIds))->delete();
+            }
         }
 
         return Suppression::withoutGlobalScopes()->create([

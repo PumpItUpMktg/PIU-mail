@@ -20,7 +20,8 @@ class Mailing extends Model
     protected function casts(): array
     {
         return ['status' => MailingStatus::class, 'mail_date' => 'date', 'sequence' => 'integer', 'test_mode' => 'boolean',
-            'estimated_cost' => 'float', 'size' => PostcardSize::class, 'dispatched_at' => 'datetime', 'completed_at' => 'datetime', 'cancelled_at' => 'datetime'];
+            'estimated_cost' => 'float', 'size' => PostcardSize::class, 'dispatched_at' => 'datetime', 'completed_at' => 'datetime', 'cancelled_at' => 'datetime',
+            'joby_push_started_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'joby_push_summary' => 'array'];
     }
 
     /** @return BelongsTo<TargetArea, $this> */

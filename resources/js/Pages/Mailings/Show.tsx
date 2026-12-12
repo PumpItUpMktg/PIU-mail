@@ -19,6 +19,7 @@ type Mailing = {
 };
 type Row = {
     status: string;
+    addressee: string | null;
     deliverability: string | null;
     postal_city: string | null;
     lob_postcard_id: string | null;
@@ -40,7 +41,19 @@ const HOME: Record<string, { label: string; cls: string }> = {
     cancelled: { label: 'Cancelled', cls: 'text-slate-400' },
 };
 
-type Results = { leads: number; done: number; invoiced: number; revenue: number };
+type Results = { leads: number; done: number; invoiced: number; revenue: number; follow_ups: number; follow_up_revenue: number };
+type PushSummary = {
+    added?: number;
+    linked?: number;
+    already?: number;
+    customer?: number;
+    no_name?: number;
+    no_contact?: number;
+    failed?: number;
+    custom_fields_kept?: boolean | null;
+    error?: string | null;
+};
+type Joby = { can_push: boolean; started_at: string | null; finished_at: string | null; summary: PushSummary | null; named: number };
 type Props = {
     mailing: Mailing;
     counts: Record<string, number>;
@@ -48,9 +61,10 @@ type Props = {
     trackingLabels: Record<string, string>;
     rows: Row[];
     results: Results;
+    joby: Joby;
 };
 
-export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows, results }: Props) {
+export default function MailingShow({ mailing, counts, tracking, trackingLabels, rows, results, joby }: Props) {
     const showBrands = useShowBrands();
     // While the mailing is going to Lob, refresh every 5 seconds; stops by itself when done.
     useEffect(() => {
@@ -58,6 +72,13 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
         const t = window.setInterval(() => router.reload({ only: ['mailing', 'counts', 'tracking', 'rows'] }), 5000);
         return () => window.clearInterval(t);
     }, [mailing.live]);
+    // While the Joby push runs, refresh every 5 seconds until it reports.
+    const pushing = joby.started_at !== null && joby.finished_at === null;
+    useEffect(() => {
+        if (!pushing) return;
+        const t = window.setInterval(() => router.reload({ only: ['joby', 'results'] }), 5000);
+        return () => window.clearInterval(t);
+    }, [pushing]);
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const n = (k: string) => counts[k] ?? 0;
 
@@ -129,8 +150,16 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                                 )}
                             </div>
                         )}
+                        {results.follow_ups > 0 && (
+                            <p className="mt-1 text-slate-600">
+                                Plus <span className="font-semibold">{results.follow_ups}</span> neighbor follow-up leads you added to Joby
+                                {results.follow_up_revenue > 0 && <> (${results.follow_up_revenue.toFixed(2)} paid)</>}. These don't count as postcard responses.
+                            </p>
+                        )}
                     </section>
                 )}
+
+                {!mailing.test_mode && n('submitted') > 0 && <JobyPanel mailing={mailing} joby={joby} pushing={pushing} error={errors.joby} />}
 
                 {n('submitted') > 0 && (
                     <section className="rounded border border-slate-200 bg-white p-3 text-sm">
@@ -169,6 +198,7 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                             {rows.map((r, i) => (
                                 <tr key={i}>
                                     <td className="px-3 py-2">
+                                        {r.addressee && r.addressee !== 'Current Resident' && <div className="text-xs text-slate-700">{r.addressee}</div>}
                                         {r.site_address}
                                         <div className="text-xs text-slate-500">
                                             {r.postal_city ?? r.municipality} {r.site_zip}
@@ -187,5 +217,65 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                 </section>
             </main>
         </Layout>
+    );
+}
+
+function JobyPanel({ mailing, joby, pushing, error }: { mailing: Mailing; joby: Joby; pushing: boolean; error?: string }) {
+    const s = joby.summary;
+    const parts = s
+        ? ([
+              ['added', 'added as new leads'],
+              ['linked', 'matched to an existing Joby client'],
+              ['already', 'were already in Joby from PIU-mail'],
+              ['customer', 'skipped: already your customers'],
+              ['no_name', 'skipped: no owner name'],
+              ['no_contact', 'skipped: no phone or email'],
+              ['failed', 'failed'],
+          ] as const).filter(([k]) => (s[k] ?? 0) > 0)
+        : [];
+
+    return (
+        <section className="space-y-2 rounded border border-slate-200 bg-white p-3 text-sm">
+            <h2 className="font-medium text-slate-900">Neighbor follow-up in Joby</h2>
+            {joby.started_at === null ? (
+                <>
+                    <p className="text-slate-700">
+                        Adds each mailed home with an owner name and a phone or email to Joby as a lead, with its mailer fields: this mailing, the technician, the original customer, the mail date and the product.
+                        {joby.named === 0 && ' No home in this mailing has an owner name yet.'}
+                    </p>
+                    {joby.can_push && (
+                        <button
+                            onClick={() => confirm(`Add the mailed neighbors of ${mailing.name} to Joby as leads? This runs once.`) && router.post(`/mailings/${mailing.id}/joby`, {}, { preserveScroll: true })}
+                            className="rounded bg-slate-900 px-3 py-1.5 text-white"
+                        >
+                            Add to Joby
+                        </button>
+                    )}
+                </>
+            ) : pushing ? (
+                <p className="flex items-center gap-2 text-sky-900">
+                    <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-sky-500" />
+                    Adding to Joby (started {joby.started_at}). This page updates by itself.
+                </p>
+            ) : (
+                <>
+                    <p className="text-slate-700">Added to Joby {joby.finished_at}.</p>
+                    {parts.length > 0 && (
+                        <ul className="space-y-0.5">
+                            {parts.map(([k, label]) => (
+                                <li key={k} className={k === 'failed' ? 'text-red-700' : 'text-slate-700'}>
+                                    <span className="font-semibold">{s?.[k]}</span> {label}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {s?.custom_fields_kept === false && (
+                        <p className="text-amber-800">Joby didn't keep the mailer fields. Check their keys in Joby; the same details are in each lead's internal note.</p>
+                    )}
+                    {s?.error && <p className="text-red-700">{s.error}</p>}
+                </>
+            )}
+            {error && <p className="text-red-700">{error}</p>}
+        </section>
     );
 }

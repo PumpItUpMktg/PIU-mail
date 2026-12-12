@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\MailingStatus;
+use App\Jobs\PushNeighborsToJoby;
 use App\Lob\LobTracking;
 use App\Mailing\MailingPlanner;
 use App\Models\JobyJob;
@@ -10,6 +11,7 @@ use App\Models\Mailing;
 use App\Models\MailingRecipient;
 use App\Models\PostcardDesign;
 use App\Models\TargetArea;
+use App\Models\Tenant;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -53,7 +55,7 @@ class MailingController extends Controller
 
         $rows = DB::table('mailing_recipients as r')->join('parcels as p', 'p.id', '=', 'r.parcel_id')
             ->where('r.mailing_id', $mailing->id)->orderBy('p.site_address')
-            ->get(['r.status', 'r.deliverability', 'r.postal_city', 'r.lob_postcard_id', 'r.expected_delivery_date', 'r.error', 'r.tracking_status', 'r.tracking_at', 'p.site_address', 'p.municipality', 'p.site_zip']);
+            ->get(['r.status', 'r.addressee', 'r.deliverability', 'r.postal_city', 'r.lob_postcard_id', 'r.expected_delivery_date', 'r.error', 'r.tracking_status', 'r.tracking_at', 'p.site_address', 'p.municipality', 'p.site_zip']);
 
         return Inertia::render('Mailings/Show', [
             'mailing' => [
@@ -67,12 +69,23 @@ class MailingController extends Controller
                     || ($mailing->status === MailingStatus::Scheduled
                         && $mailing->mail_date?->toDateString() <= now(config('piu.timezone'))->toDateString()),
             ],
+            'joby' => [
+                'can_push' => $this->canPush($request, $mailing, $area),
+                'started_at' => $mailing->joby_push_started_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
+                'finished_at' => $mailing->joby_pushed_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
+                'summary' => $mailing->joby_push_summary,
+                'named' => $rows->whereNotNull('addressee')->where('addressee', '!=', 'Current Resident')->count(),
+            ],
             'counts' => $rows->countBy('status'),
             'tracking' => $rows->whereNotNull('tracking_status')->countBy('tracking_status'),
             'results' => (function () use ($mailing) {
-                $jobs = JobyJob::query()->where('mailing_id', $mailing->id)->get(['status', 'revenue', 'invoiced']);
+                $all = JobyJob::query()->where('mailing_id', $mailing->id)->get(['status', 'revenue', 'invoiced', 'neighbor_lead']);
+                // Neighbors we added to Joby ourselves are follow-ups, not postcard responses.
+                $jobs = $all->where('neighbor_lead', false);
+                $followUps = $all->where('neighbor_lead', true);
 
-                return ['leads' => $jobs->count(), 'done' => $jobs->where('status', config('piu.joby.done_status'))->count(),
+                return ['leads' => $jobs->count(),
+                    'follow_ups' => $followUps->count(), 'follow_up_revenue' => round((float) $followUps->sum('revenue'), 2), 'done' => $jobs->where('status', config('piu.joby.done_status'))->count(),
                     'invoiced' => round((float) $jobs->sum('invoiced'), 2), 'revenue' => round((float) $jobs->sum('revenue'), 2)];
             })(),
             'trackingLabels' => LobTracking::LABELS,
@@ -90,6 +103,52 @@ class MailingController extends Controller
         }
 
         return back()->with('success', "Cancelled {$mailing->name}. Its homes can be mailed again.");
+    }
+
+    /**
+     * POST /mailings/{id}/joby: Office adds this mailing's mailed neighbors to Joby
+     * as leads. Runs once per mailing, in the background, never for test mode.
+     */
+    public function pushToJoby(Request $request, string $id): RedirectResponse
+    {
+        $mailing = Mailing::findOrFail($id);
+        $area = TargetArea::findOrFail($mailing->target_area_id);
+        Gate::authorize('mail', $area);
+        if (! $this->canPush($request, $mailing, $area)) {
+            return back()->withErrors(['joby' => $this->pushBlocker($mailing) ?? 'This mailing cannot be added to Joby.']);
+        }
+
+        // Claim the push atomically so a double press can't queue it twice.
+        $claimed = Mailing::query()->whereKey($mailing->id)->whereNull('joby_push_started_at')->update(['joby_push_started_at' => now()]);
+        if ($claimed === 0) {
+            return back()->withErrors(['joby' => 'This mailing was already added to Joby.']);
+        }
+        PushNeighborsToJoby::dispatch($mailing->id);
+
+        return back()->with('success', 'Adding the mailed neighbors to Joby as leads. This page shows the result when it finishes.');
+    }
+
+    private function canPush(Request $request, Mailing $mailing, TargetArea $area): bool
+    {
+        return $request->user()->can('mail', $area) && $this->pushBlocker($mailing) === null;
+    }
+
+    private function pushBlocker(Mailing $mailing): ?string
+    {
+        if ($mailing->test_mode) {
+            return 'Test-mode mailings were never mailed, so their homes are not added to Joby.';
+        }
+        if ($mailing->joby_push_started_at !== null) {
+            return 'This mailing was already added to Joby.';
+        }
+        if (! MailingRecipient::query()->where('mailing_id', $mailing->id)->where('status', MailingRecipient::SUBMITTED)->exists()) {
+            return 'No postcards from this mailing have gone to Lob yet.';
+        }
+        if (Tenant::find($mailing->tenant_id)?->jobyKey() === null) {
+            return 'Add a Joby key first.';
+        }
+
+        return null;
     }
 
     /** @return array{0: TargetArea, 1: PostcardDesign, 2: CarbonImmutable} */

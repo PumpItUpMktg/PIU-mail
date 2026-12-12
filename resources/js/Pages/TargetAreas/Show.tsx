@@ -7,6 +7,7 @@ import { money } from '../../lib/http';
 import type { Basemaps, Criteria, Home, Homes, Mark } from '../../lib/types';
 import { isBlocked, Legend, MatchGroups } from '../Map';
 import MailingPanel, { type DesignOption, type MailingRow } from '../../components/MailingPanel';
+import OwnerNamesPanel, { type Owners } from '../../components/OwnerNamesPanel';
 
 type Area = {
     id: string;
@@ -49,9 +50,10 @@ type Props = {
     mailings: MailingRow[];
     designs: DesignOption[];
     lob: { configured: boolean; test_mode: boolean };
+    owners: Owners;
 };
 
-export default function Show({ area, homes, seed, can, check, history, basemaps, mailings, designs, lob }: Props) {
+export default function Show({ area, homes, seed, can, check, history, basemaps, mailings, designs, lob, owners }: Props) {
     const showBrands = useShowBrands();
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const [sendingBack, setSendingBack] = useState(false);
@@ -209,6 +211,8 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                                 <button className="rounded bg-slate-900 px-3 py-1.5 text-white">Rename</button>
                             </form>
                         )}
+
+                        {(can.mail || owners.named > 0) && <OwnerNamesPanel areaId={area.id} owners={owners} canUpload={can.mail} />}
 
                         {(area.status === 'approved' || mailings.length > 0) && (
                             <MailingPanel areaId={area.id} canMail={can.mail} mailings={mailings} designs={designs} lob={lob} />

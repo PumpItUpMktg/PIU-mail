@@ -8,6 +8,7 @@ enum SuppressionReason: string
     case ExistingCustomer = 'existing_customer';
     case Complaint = 'complaint';
     case ReturnedMail = 'returned_mail';
+    case DanielsLaw = 'daniels_law';
     case Other = 'other';
 
     public function label(): string
@@ -17,6 +18,7 @@ enum SuppressionReason: string
             self::ExistingCustomer => 'Existing customer',
             self::Complaint => 'Complaint',
             self::ReturnedMail => 'Returned mail',
+            self::DanielsLaw => "Daniel's Law notice",
             self::Other => 'Other',
         };
     }

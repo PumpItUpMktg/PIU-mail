@@ -14,9 +14,15 @@ use Throwable;
  * Read-only Joby Developer API client (https://api.joby.io/v1, Bearer key).
  *
  * PRIVACY: Joby leads carry first/last name, phone and email. Only the fields
- * in LEAD_FIELDS ever leave this class; everything else is dropped in memory
- * (locked decision: no names are ever stored). Errors carry the HTTP status
- * and Joby's message only, never the key or a response body with customer data.
+ * in LEAD_FIELDS are kept on joby_jobs; the client's name rides along as
+ * `_client_name` for the owner-name check (owner decision 2026-12-12), which
+ * compares it in memory and keeps only the result. Phones, emails, notes and
+ * custom fields are dropped. Errors carry the HTTP status and Joby's message
+ * only, never the key or a response body with customer data.
+ *
+ * Writes (owner decision 2026-12-12): createLead() adds a mailed neighbor as a
+ * Joby lead. It needs a key that can create leads; it is never retried on a
+ * server error (a retry could create the lead twice), only on 429.
  */
 final class JobyClient
 {
@@ -43,10 +49,54 @@ final class JobyClient
                 'cursor' => $cursor,
             ]));
             foreach ((array) $res->json('data', []) as $lead) {
-                yield self::safeLead((array) $lead);
+                yield self::safeLead((array) $lead) + ['_client_name' => self::clientName((array) $lead)];
             }
             $cursor = $res->json('next_cursor');
         } while (is_string($cursor) && $cursor !== '');
+    }
+
+    /**
+     * One lead as Joby sends it (names included). Callers keep only what they
+     * need in memory; nothing from here is stored as is.
+     *
+     * @return array<string, mixed>
+     */
+    public function lead(string $id): array
+    {
+        return (array) $this->get('leads/'.rawurlencode($id), [])->json('data', []);
+    }
+
+    /**
+     * Create a lead. Joby links it to an existing client with the same phone or
+     * email and answers `existing_open_lead: true` (200) instead of making a
+     * second open lead from the same source within 24 hours.
+     *
+     * @param  array<string, mixed>  $lead
+     * @return array{id: ?string, existing: bool, custom_fields: array<mixed>}
+     */
+    public function createLead(array $lead): array
+    {
+        $res = $this->post('leads', $lead);
+
+        return [
+            'id' => ($id = $res->json('data.id')) !== null ? (string) $id : null,
+            'existing' => (bool) ($res->json('existing_open_lead') ?? $res->json('data.existing_open_lead') ?? false),
+            'custom_fields' => (array) ($res->json('data.custom_fields') ?? []),
+        ];
+    }
+
+    /**
+     * The client's first and last name, for the owner-name check only.
+     *
+     * @param  array<string, mixed>  $lead
+     * @return array{first: ?string, last: ?string}
+     */
+    public static function clientName(array $lead): array
+    {
+        $first = trim((string) ($lead['first_name'] ?? ''));
+        $last = trim((string) ($lead['last_name'] ?? ''));
+
+        return ['first' => $first === '' ? null : mb_substr($first, 0, 80), 'last' => $last === '' ? null : mb_substr($last, 0, 80)];
     }
 
     /** @return list<string> lead status names */
@@ -117,6 +167,31 @@ final class JobyClient
         return $first === '' ? null : $first;
     }
 
+    /** @param  array<string, mixed>  $body */
+    private function post(string $path, array $body): Response
+    {
+        return $this->send('post', $path, $body);
+    }
+
+    /**
+     * A write. Retried only on 429 (rate limit), never on 5xx: a write that
+     * timed out may have happened.
+     *
+     * @param  array<string, mixed>  $body
+     */
+    private function send(string $method, string $path, array $body): Response
+    {
+        try {
+            $res = Http::timeout(30)->acceptJson()->asJson()->withToken($this->key)
+                ->retry(2, 2000, fn (Throwable $e) => $e instanceof RequestException && $e->response->status() === 429, throw: false)
+                ->{$method}(rtrim((string) config('piu.joby.base_url'), '/').'/'.$path, $body);
+        } catch (Throwable $e) {
+            throw new RuntimeException('Could not reach Joby ('.class_basename($e).').');
+        }
+
+        return $this->checked($res);
+    }
+
     /** @param  array<string, mixed>  $query */
     private function get(string $path, array $query): Response
     {
@@ -127,6 +202,12 @@ final class JobyClient
         } catch (Throwable $e) {
             throw new RuntimeException('Could not reach Joby ('.class_basename($e).').');
         }
+
+        return $this->checked($res);
+    }
+
+    private function checked(Response $res): Response
+    {
         if (! $res->successful()) {
             $message = (string) ($res->json('error.message') ?? $res->json('message') ?? '');
             throw new RuntimeException(trim('Joby HTTP '.$res->status().': '.str_replace($this->key, '***', mb_substr($message, 0, 200))));

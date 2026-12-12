@@ -3,11 +3,13 @@
 namespace App\Joby;
 
 use App\Models\Brand;
+use App\Models\HomeOwner;
 use App\Models\JobyJob;
 use App\Models\MailingRecipient;
 use App\Models\Parcel;
 use App\Models\Suppression;
 use App\Models\Tenant;
+use App\Owners\NameCheck;
 use App\Support\ServiceArea;
 use App\TargetAreas\SeedResolver;
 use Carbon\CarbonImmutable;
@@ -18,6 +20,9 @@ use Throwable;
  * Pulls one company's Joby leads that changed since the last run and:
  *
  *  - keeps them as JobyJob rows (no names / phones / emails: JobyClient drops them);
+ *  - checks the client's name against the owner on file for the matched home
+ *    (NameCheck; only the result is kept) and marks leads PIU-mail itself
+ *    created for mailed neighbors (`neighbor_lead`);
  *  - matches jobs in our service area (NJ + eastern PA) to our parcel (the "Joby jobs" inbox seeds);
  *  - attributes NEW leads to a postcard: the address matches a home the company
  *    mailed (any brand) within attribution_days before the lead was created,
@@ -86,7 +91,7 @@ final class JobySync
     }
 
     /**
-     * @param  array<string, mixed>  $lead  already reduced to JobyClient::LEAD_FIELDS
+     * @param  array<string, mixed>  $lead  already reduced to JobyClient::LEAD_FIELDS (+ `_client_name`, used in memory only)
      * @param  array<string, int>  $stats
      */
     private function upsert(Tenant $tenant, array $lead, array &$stats): JobyJob
@@ -118,6 +123,15 @@ final class JobySync
 
         if ($addressChanged || $job->parcel_id === null) {
             $job->parcel_id = $this->parcelFor($job);
+        }
+        $name = $lead['_client_name'] ?? null;
+        if (is_array($name)) {
+            $job->name_check = $job->parcel_id === null ? null : NameCheck::compare($name['first'] ?? null, $name['last'] ?? null,
+                HomeOwner::withoutGlobalScopes()->where('tenant_id', $tenant->id)->where('parcel_id', $job->parcel_id)->first());
+            $job->name_checked_at = now();
+        }
+        if (! $job->neighbor_lead) {
+            $job->neighbor_lead = HomeOwner::withoutGlobalScopes()->where('tenant_id', $tenant->id)->where('joby_lead_id', (string) $lead['id'])->exists();
         }
         if ($isDone && $job->done_at === null) {
             $job->done_at = $job->status_changed_at ?? now();

@@ -7,11 +7,13 @@ use App\Lob\LobClient;
 use App\Mailing\Eligibility;
 use App\Maps\GoogleMaps;
 use App\Models\Brand;
+use App\Models\HomeOwner;
 use App\Models\JobyJob;
 use App\Models\Parcel;
 use App\Models\PostcardDesign;
 use App\Models\TargetArea;
 use App\Models\TargetAreaParcel;
+use App\Owners\TracerfyCsv;
 use App\Support\CurrentTenant;
 use App\TargetAreas\Approval;
 use App\TargetAreas\Lookalike;
@@ -192,6 +194,7 @@ class TargetAreaController extends Controller
                 'mail' => $user->can('mail', $area),
             ],
             'mailings' => MailingController::forArea($area),
+            'owners' => $this->owners($area),
             'designs' => PostcardDesign::query()->where('brand_id', $area->brand_id)->where('active', true)->orderBy('name')
                 ->get(['id', 'name', 'size'])->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'size' => $d->size->value])->values(),
             'lob' => ['configured' => app(LobClient::class)->configured(), 'test_mode' => app(LobClient::class)->testMode()],
@@ -301,6 +304,60 @@ class TargetAreaController extends Controller
                     $eligibility[$r->id]['status'] ?? Eligibility::ELIGIBLE, $eligibility[$r->id]['detail'] ?? '']));
             fclose($out);
         }, $area->name.'.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /** Tracerfy upload file: the homes to trace (address only), plus the Joby client's own home. */
+    public function tracerfyDownload(TracerfyCsv $tracerfy, string $id): StreamedResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $rows = $tracerfy->rows($area);
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, TracerfyCsv::HEADER, ',', '"', '');
+            foreach ($rows as $row) {
+                fputcsv($out, array_values($row), ',', '"', '');
+            }
+            fclose($out);
+        }, $area->name.'-tracerfy.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    /** Tracerfy's results file for this area: owner names, phones, emails, matched by piu_parcel_id. */
+    public function tracerfyUpload(Request $request, TracerfyCsv $tracerfy, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $request->validate(['file' => ['required', 'file', 'max:5120']]);
+        try {
+            $s = $tracerfy->import($area, (string) file_get_contents($request->file('file')->getRealPath()));
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['tracerfy' => $e->getMessage()]);
+        }
+
+        $extra = array_filter([
+            $s['no_name'] ? "{$s['no_name']} had no name" : null,
+            $s['blocked'] ? "{$s['blocked']} skipped (Daniel's Law notice)" : null,
+            $s['not_in_area'] ? "{$s['not_in_area']} not in this area" : null,
+        ]);
+
+        return back()->with('success', "Owner names saved for {$s['saved']} of {$s['rows']} homes".($extra ? ' ('.implode(', ', $extra).')' : '').'.');
+    }
+
+    /** Owner names on file for this area's homes (from Tracerfy), for the Owner names panel. */
+    private function owners(TargetArea $area): array
+    {
+        $rows = app(TracerfyCsv::class)->rows($area);
+        $ids = array_column($rows, 'piu_parcel_id');
+        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails']);
+
+        return [
+            'homes' => count($rows),
+            'named' => $owners->count(),
+            'with_contact' => $owners->filter(fn (HomeOwner $o) => ! empty($o->phones) || ! empty($o->emails))->count(),
+            'traced_at' => $owners->max('traced_at')?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+            'code_cities' => count(array_filter($rows, fn ($r) => TracerfyCsv::cityIsCode($r['city']))),
+        ];
     }
 
     /** @return list<array{id: string, name: string}> */
