@@ -36,6 +36,17 @@ class TenantForm
                             ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),
+                Section::make('ZeroBounce')
+                    ->description('ZeroBounce API key, used by "Check emails" on Review owner names (spends credits only when Office confirms). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->schema([
+                        TextInput::make('zerobounce_api_key')
+                            ->label('ZeroBounce API key')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->zerobounce_api_key) ? '•••••••• saved' : 'API key from zerobounce.net')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                    ]),
                 Section::make('Joby')
                     ->description('Read-only Joby API key (leads, invoices, settings). Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([

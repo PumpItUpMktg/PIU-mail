@@ -44,6 +44,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/target-areas/{id}/tracerfy/trace', [TargetAreaController::class, 'tracerfyTrace'])->name('target-areas.tracerfy.trace');
     Route::get('/target-areas/{id}/owners', [OwnerReviewController::class, 'show'])->name('target-areas.owners');
     Route::put('/target-areas/{id}/owners', [OwnerReviewController::class, 'update'])->name('target-areas.owners.update');
+    Route::get('/target-areas/{id}/owners/zerobounce/balance', [OwnerReviewController::class, 'zerobounceBalance'])->name('target-areas.owners.zerobounce.balance');
+    Route::post('/target-areas/{id}/owners/check-emails', [OwnerReviewController::class, 'checkEmails'])->name('target-areas.owners.check-emails');
     Route::patch('/target-areas/{id}/owners/{parcelId}', [OwnerReviewController::class, 'edit'])->name('target-areas.owners.edit');
     Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
         ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');

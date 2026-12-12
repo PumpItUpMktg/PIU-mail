@@ -15,16 +15,17 @@ class Tenant extends Model
     use HasFactory, HasUlids;
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
-        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key'];
+        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key'];
 
-    /** The Joby and Tracerfy keys are encrypted at rest and never serialized. */
-    protected $hidden = ['joby_api_key', 'tracerfy_api_key'];
+    /** The Joby, Tracerfy and ZeroBounce keys are encrypted at rest and never serialized. */
+    protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key'];
 
     protected function casts(): array
     {
         return [
             'joby_api_key' => 'encrypted',
             'tracerfy_api_key' => 'encrypted',
+            'zerobounce_api_key' => 'encrypted',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
             'joby_last_sync_at' => 'datetime',
@@ -57,6 +58,18 @@ class Tenant extends Model
         $fallback = (string) config('piu.tracerfy.key');
 
         return $fallback !== '' && $this->slug === config('piu.tracerfy.fallback_tenant') ? $fallback : null;
+    }
+
+    /** This company's ZeroBounce key; ZEROBOUNCE_API_KEY only for ZEROBOUNCE_FALLBACK_TENANT (same rule as Joby). */
+    public function zerobounceKey(): ?string
+    {
+        if (filled($this->zerobounce_api_key)) {
+            return $this->zerobounce_api_key;
+        }
+
+        $fallback = (string) config('piu.zerobounce.key');
+
+        return $fallback !== '' && $this->slug === config('piu.zerobounce.fallback_tenant') ? $fallback : null;
     }
 
     /** @return HasMany<Brand, $this> */

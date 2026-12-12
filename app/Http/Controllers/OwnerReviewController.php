@@ -6,7 +6,11 @@ use App\Jobs\CheckJobyNames;
 use App\Models\HomeOwner;
 use App\Models\Parcel;
 use App\Models\TargetArea;
+use App\Models\Tenant;
+use App\Owners\EmailChecks;
 use App\Owners\TracerfyCsv;
+use App\Owners\ZeroBounceClient;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -20,7 +24,7 @@ use Inertia\Response;
  */
 class OwnerReviewController extends Controller
 {
-    public function show(Request $request, TracerfyCsv $csv, string $id): Response
+    public function show(Request $request, TracerfyCsv $csv, EmailChecks $checks, string $id): Response
     {
         $area = TargetArea::findOrFail($id);
         Gate::authorize('view', $area);
@@ -50,7 +54,8 @@ class OwnerReviewController extends Controller
                     'second_last_name' => (string) $o->second_last_name,
                     'phones' => array_map(fn ($p) => ['number' => $p['number'], 'type' => (string) ($p['type'] ?? ''),
                         'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true)], (array) $o->phones),
-                    'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true)], (array) $o->emails),
+                    'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true),
+                        'check' => self::checkLabel($o->emailCheck($e))], (array) $o->emails),
                     'joby_phone' => $o->jobyPhone(),
                     'joby_phone_2' => $o->jobyPhone2(),
                     'joby_email' => $o->jobyEmail(),
@@ -65,7 +70,72 @@ class OwnerReviewController extends Controller
             'area' => ['id' => $area->id, 'name' => $area->name],
             'homes' => $homes,
             'canReview' => $request->user()->can('mail', $area),
+            'emailCheck' => $request->user()->can('mail', $area) ? [
+                'to_check' => $checks->plan($area)['count'],
+                'has_key' => Tenant::query()->find($area->tenant_id)?->zerobounceKey() !== null,
+                'recheck_days' => (int) config('piu.zerobounce.recheck_days'),
+                'last' => EmailChecks::status($area) ?: null,
+            ] : null,
         ]);
+    }
+
+    /** The ZeroBounce credit balance, for the confirm box. Reads only; spends nothing. */
+    public function zerobounceBalance(string $id): JsonResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $key = Tenant::query()->find($area->tenant_id)?->zerobounceKey();
+        if ($key === null) {
+            return response()->json(['balance' => null, 'error' => 'No ZeroBounce API key is saved for this company.']);
+        }
+        try {
+            return response()->json(['balance' => (new ZeroBounceClient($key))->balance(), 'error' => null]);
+        } catch (\Throwable $e) {
+            return response()->json(['balance' => null, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+        }
+    }
+
+    /** Office pressed Confirm on "Check emails". $emails is the count the confirm box showed. SPENDS CREDITS (in the job). */
+    public function checkEmails(Request $request, EmailChecks $checks, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $data = $request->validate(['emails' => ['required', 'integer', 'min:1']]);
+        try {
+            $n = $checks->start($area, (int) $data['emails']);
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['check' => $e->getMessage()]);
+        }
+
+        return back()->with('success', "Checking {$n} ".($n === 1 ? 'email' : 'emails').' with ZeroBounce. Refresh in a minute or two to see the results.');
+    }
+
+    /** @param  array<string, mixed>|null  $c */
+    private static function checkLabel(?array $c): ?array
+    {
+        if ($c === null) {
+            return null;
+        }
+        $status = (string) ($c['status'] ?? 'unknown');
+        $used = match ((string) ($c['active_in_days'] ?? '')) {
+            '30' => 'used in the last 30 days', '60' => 'used in the last 60 days', '90' => 'used in the last 90 days',
+            '180' => 'used in the last 6 months', '365' => 'used in the last year', '365+' => 'not used in over a year',
+            default => null,
+        };
+        $label = match ($status) {
+            'valid' => 'Valid', 'invalid' => 'Invalid', 'catch-all' => 'Catch-all', 'unknown' => 'Unknown',
+            'spamtrap' => 'Spam trap', 'abuse' => 'Complainer', 'do_not_mail' => 'Do not mail', default => ucfirst($status),
+        };
+
+        return [
+            'status' => $status,
+            'label' => $used !== null ? "{$label} · {$used}" : $label,
+            'tone' => match (true) {
+                in_array($status, ZeroBounceClient::BAD, true) => 'bad',
+                $status === 'valid' => 'good',
+                default => 'maybe',
+            },
+        ];
     }
 
     /**
@@ -149,7 +219,12 @@ class OwnerReviewController extends Controller
             'joby_email' => $jobyEmail !== null && in_array($jobyEmail, $emails, true) && ! in_array($jobyEmail, $dropEmails, true) ? $jobyEmail : null,
             'edited_at' => now(),
             'edited_by' => $request->user()->id,
-        ])->save();
+        ]);
+        // Leaving the best-ranked email chosen is not a pick, so a later email check can still move it.
+        $picked = $owner->joby_email;
+        $owner->joby_email = null;
+        $owner->joby_email = $picked !== null && $picked !== $owner->jobyEmail() ? $picked : null;
+        $owner->save();
         CheckJobyNames::dispatch($area->tenant_id, [$parcelId]);
 
         return back()->with('success', "Saved the owner of {$row['address']}.");

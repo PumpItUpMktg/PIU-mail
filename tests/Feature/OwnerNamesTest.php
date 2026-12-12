@@ -4,6 +4,7 @@ use App\Enums\MailingStatus;
 use App\Enums\Role;
 use App\Enums\SuppressionReason;
 use App\Jobs\CheckJobyNames;
+use App\Jobs\CheckOwnerEmails;
 use App\Jobs\PollTracerfyTrace;
 use App\Jobs\PushNeighborsToJoby;
 use App\Jobs\SendPostcard;
@@ -22,6 +23,7 @@ use App\Models\Suppression;
 use App\Models\Tenant;
 use App\Models\TracerfyTrace;
 use App\Models\User;
+use App\Owners\EmailChecks;
 use App\Owners\NameCheck;
 use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
@@ -748,4 +750,125 @@ test('second owner: typed on Edit, both go on the postcard when they fit and int
     expect(NameCheck::compare('Jane', 'Smith', $owner()))->toBe(NameCheck::MATCH)
         ->and(NameCheck::compare('Bob', 'Smith', $owner()))->toBe(NameCheck::LAST_NAME)
         ->and(NameCheck::compare('Bob', 'Jones', $owner()))->toBe(NameCheck::DIFFERENT);
+});
+
+/** ZeroBounce answers: each address => [status, active_in_days]. */
+function zeroBounceFake(array $answers, int $credits = 500): void
+{
+    Http::fake([
+        'api.zerobounce.net/v2/getcredits*' => Http::response(['Credits' => (string) $credits]),
+        'api.zerobounce.net/v2/validatebatch' => function (Request $r) use ($answers) {
+            return Http::response(['email_batch' => collect($r['email_batch'])->map(fn ($e) => [
+                'address' => $e['email_address'], 'status' => $answers[$e['email_address']][0] ?? 'unknown', 'sub_status' => '',
+                'active_in_days' => $answers[$e['email_address']][1] ?? null,
+            ])->all(), 'errors' => []]);
+        },
+    ]);
+}
+
+test('Check emails: the confirm press sends only kept, unchecked emails; bad ones are set aside; Joby gets the valid one used most recently', function () {
+    Queue::fake();
+    $this->tenant->update(['zerobounce_api_key' => 'zb_SECRET_KEY']);
+    ownerOf($this->a, ['emails' => ['old@example.com', 'new@example.com', 'bad@example.com', 'trap@example.com', 'gone@example.com'],
+        'dropped' => ['phones' => [], 'emails' => ['gone@example.com']]]);
+    ownerOf($this->b, ['emails' => ['b@example.com'], 'email_checks' => ['b@example.com' => ['status' => 'valid', 'sub_status' => null,
+        'active_in_days' => '30', 'checked_at' => now()->subDays(10)->toIso8601String()]]]);
+    $owner = fn () => HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
+    expect($owner()->jobyEmail())->toBe('old@example.com');
+
+    // The page offers the 4 kept, unchecked emails; b's was checked 10 days ago and the dropped one is left out.
+    $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
+    expect($props['emailCheck'])->toMatchArray(['to_check' => 4, 'has_key' => true, 'recheck_days' => 90]);
+
+    // A count that no longer matches is refused; the right one queues the job and calls nothing yet.
+    zeroBounceFake(['old@example.com' => ['valid', '365+'], 'new@example.com' => ['valid', '60'], 'bad@example.com' => ['invalid'],
+        'trap@example.com' => ['spamtrap']]);
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-emails", ['emails' => 5])->assertSessionHasErrors('check');
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-emails", ['emails' => 4])->assertSessionHas('success');
+    Queue::assertPushed(CheckOwnerEmails::class, 1);
+    Http::assertNothingSent();
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-emails", ['emails' => 4])->assertSessionHasErrors('check');
+
+    (new CheckOwnerEmails($this->area->id))->handle(app(EmailChecks::class), app(CurrentTenant::class));
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v2/validatebatch') && $r['activity_data'] === true
+        && collect($r['email_batch'])->pluck('email_address')->sort()->values()->all() === ['bad@example.com', 'new@example.com', 'old@example.com', 'trap@example.com']);
+
+    $o = $owner();
+    expect($o->keptEmails())->toBe(['old@example.com', 'new@example.com'])
+        ->and($o->dropped['emails'])->toBe(['gone@example.com', 'bad@example.com', 'trap@example.com'])
+        ->and($o->emailCheck('new@example.com'))->toMatchArray(['status' => 'valid', 'active_in_days' => '60'])
+        ->and($o->jobyEmail())->toBe('new@example.com')
+        ->and(EmailChecks::status($this->area))->toMatchArray(['state' => 'done', 'checked' => 4, 'set_aside' => 2, 'error' => null]);
+
+    // The page tags each email; nothing is left to check.
+    $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
+    $emails = collect(collect($props['homes'])->firstWhere('parcel_id', $this->a->id)['detail']['emails'])->keyBy('email');
+    expect($emails['new@example.com']['check'])->toMatchArray(['label' => 'Valid · used in the last 60 days', 'tone' => 'good'])
+        ->and($emails['bad@example.com'])->toMatchArray(['keep' => false])->and($emails['bad@example.com']['check']['tone'])->toBe('bad')
+        ->and($emails['gone@example.com']['check'])->toBeNull()
+        ->and($props['emailCheck']['to_check'])->toBe(0)
+        ->and(collect($props['homes'])->firstWhere('parcel_id', $this->a->id)['detail']['joby_email'])->toBe('new@example.com');
+
+    // Saving Edit with the suggested email is not a pick; choosing another is, and it wins over the ranking.
+    $url = "/target-areas/{$this->area->id}/owners/{$this->a->id}";
+    $save = fn (string $joby, bool $bad = false) => $this->actingAs($this->office)->patch($url, ['first_name' => 'JANE', 'last_name' => 'DOE',
+        'phones' => [['number' => '9735550101', 'type' => 'mobile', 'keep' => true]],
+        'emails' => [['email' => 'old@example.com', 'keep' => true], ['email' => 'new@example.com', 'keep' => true],
+            ['email' => 'bad@example.com', 'keep' => $bad], ['email' => 'trap@example.com', 'keep' => false], ['email' => 'gone@example.com', 'keep' => false]],
+        'joby_phone' => '9735550101', 'joby_email' => $joby]);
+    $save('new@example.com')->assertSessionHas('success');
+    expect($owner()->joby_email)->toBeNull()->and($owner()->jobyEmail())->toBe('new@example.com')
+        ->and($owner()->emailCheck('new@example.com'))->not->toBeNull();
+    // A bad email ticked back on Edit stays kept, and a pick wins.
+    $save('old@example.com', bad: true)->assertSessionHas('success');
+    expect($owner()->jobyEmail())->toBe('old@example.com')->and($owner()->keptEmails())->toContain('bad@example.com');
+});
+
+test('Check emails: catch-all and unknown are only tagged; valid outranks catch-all, which outranks unknown and unchecked', function () {
+    $o = ownerOf($this->a, ['emails' => ['u@example.com', 'n@example.com', 'c@example.com', 'v@example.com'], 'email_checks' => [
+        'u@example.com' => ['status' => 'unknown'], 'c@example.com' => ['status' => 'catch-all'], 'v@example.com' => ['status' => 'valid', 'active_in_days' => null],
+    ]]);
+    expect($o->jobyEmail())->toBe('v@example.com')->and($o->keptEmails())->toHaveCount(4);
+    $o->forceFill(['email_checks' => ['u@example.com' => ['status' => 'unknown'], 'c@example.com' => ['status' => 'catch-all']]]);
+    expect($o->jobyEmail())->toBe('c@example.com');
+    $o->forceFill(['email_checks' => ['u@example.com' => ['status' => 'abuse']]]);
+    expect($o->jobyEmail())->toBe('n@example.com');
+});
+
+test('Check emails: a ZeroBounce error stops the run with a plain message, saves nothing, is never retried and never shows the key', function () {
+    $this->tenant->update(['zerobounce_api_key' => 'zb_SECRET_KEY']);
+    ownerOf($this->a, ['emails' => ['a@example.com']]);
+    Http::fake(['api.zerobounce.net/*' => Http::response(['error' => 'Insufficient credits for api_key zb_SECRET_KEY'], 400)]);
+    $job = new CheckOwnerEmails($this->area->id);
+    expect($job->tries)->toBe(1);
+    $job->handle(app(EmailChecks::class), app(CurrentTenant::class));
+    $status = EmailChecks::status($this->area);
+    expect($status['error'])->toContain('Not enough ZeroBounce credits')->not->toContain('zb_SECRET_KEY')
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first()->email_checks)->toBeNull();
+    Http::assertSentCount(1);
+});
+
+test('Check emails balance: read for the confirm box, never spends; no key gives a plain message; a tech is refused', function () {
+    zeroBounceFake([], credits: 1234);
+    $url = "/target-areas/{$this->area->id}/owners/zerobounce/balance";
+    $this->actingAs($this->office)->getJson($url)->assertJson(['balance' => null, 'error' => 'No ZeroBounce API key is saved for this company.']);
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-emails", ['emails' => 1])->assertSessionHasErrors('check');
+    $this->tenant->update(['zerobounce_api_key' => 'zb_SECRET_KEY']);
+    $this->actingAs($this->office)->getJson($url)->assertJson(['balance' => 1234, 'error' => null]);
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'validate'));
+    $this->actingAs($this->tech)->getJson($url)->assertForbidden();
+    $this->actingAs($this->tech)->post("/target-areas/{$this->area->id}/owners/check-emails", ['emails' => 1])->assertForbidden();
+});
+
+test('ZeroBounce key: per company, encrypted, never serialized; the env key serves only the fallback company', function () {
+    $this->tenant->update(['zerobounce_api_key' => 'zb_SECRET_KEY']);
+    expect(DB::table('tenants')->where('id', $this->tenant->id)->value('zerobounce_api_key'))->not->toContain('zb_SECRET_KEY')
+        ->and($this->tenant->fresh()->zerobounceKey())->toBe('zb_SECRET_KEY')
+        ->and(json_encode($this->tenant->fresh()->toArray()))->not->toContain('zb_SECRET');
+    config(['piu.zerobounce.key' => 'zb_ENV', 'piu.zerobounce.fallback_tenant' => 'someone-else']);
+    $this->tenant->update(['zerobounce_api_key' => null]);
+    expect($this->tenant->fresh()->zerobounceKey())->toBeNull();
+    config(['piu.zerobounce.fallback_tenant' => $this->tenant->slug]);
+    expect($this->tenant->fresh()->zerobounceKey())->toBe('zb_ENV');
 });
