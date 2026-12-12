@@ -73,6 +73,27 @@ class HomeOwner extends Model
         return $numbers[0] ?? null;
     }
 
+    /**
+     * Joby's second phone: the one a person chose (kept and not the first), else
+     * the next kept mobile, else the next kept number.
+     */
+    public function jobyPhone2(): ?string
+    {
+        $first = $this->jobyPhone();
+        $others = array_values(array_filter($this->keptPhones(), fn ($p) => $p['number'] !== $first));
+        $numbers = array_column($others, 'number');
+        if ($this->joby_phone_2 !== null && in_array($this->joby_phone_2, $numbers, true)) {
+            return $this->joby_phone_2;
+        }
+        foreach ($others as $p) {
+            if (str_contains(strtolower((string) ($p['type'] ?? '')), 'mobile')) {
+                return $p['number'];
+            }
+        }
+
+        return $numbers[0] ?? null;
+    }
+
     /** The email for the Joby lead: the one a person chose, else the first kept. */
     public function jobyEmail(): ?string
     {
@@ -90,6 +111,54 @@ class HomeOwner extends Model
     public function fullName(): ?string
     {
         $name = trim(self::titleCase($this->first_name).' '.self::titleCase($this->last_name));
+
+        return $name === '' ? null : $name;
+    }
+
+    /** The second owner typed on the review page ("Jane Doe"), or null. */
+    public function secondName(): ?string
+    {
+        $name = trim(self::titleCase($this->second_first_name).' '.self::titleCase($this->second_last_name));
+
+        return $name === '' ? null : $name;
+    }
+
+    /**
+     * Both owners as [first, last] for one name line: "John & Jane" + "Smith"
+     * when they share a last name (or the second has none), else
+     * "John Smith & Jane" + "Doe". One owner: their own first and last.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function nameParts(): array
+    {
+        $first = self::titleCase($this->first_name);
+        $last = self::titleCase($this->last_name);
+        $first2 = self::titleCase($this->second_first_name);
+        $last2 = self::titleCase($this->second_last_name);
+        if ($first2 === '' && $last2 === '') {
+            return [$first, $last];
+        }
+        $sameLast = $last2 === '' || mb_strtolower($last2) === mb_strtolower($last);
+        if ($sameLast && $first !== '' && $first2 !== '') {
+            return [$first.' & '.$first2, $last];
+        }
+        $one = trim($first.' '.$last);
+        $two = $sameLast ? trim($first2.' '.$last) : trim($first2.' '.$last2);
+        // Split the combined line at the last word, so Joby's last name is the second owner's.
+        $both = trim($one.' & '.$two, ' &');
+        $at = mb_strrpos($both, ' ');
+
+        return $at === false ? ['', $both] : [mb_substr($both, 0, $at), mb_substr($both, $at + 1)];
+    }
+
+    /** Both owners on one line ("John & Jane Smith", "John Smith & Jane Doe"), else the one owner. */
+    public function displayName(): ?string
+    {
+        if ($this->fullName() === null) {
+            return null;
+        }
+        $name = trim(implode(' ', $this->nameParts()));
 
         return $name === '' ? null : $name;
     }
@@ -125,19 +194,22 @@ class HomeOwner extends Model
     }
 
     /**
-     * The postcard's name line: "Jane Smith or Current Resident" when the name
-     * is approved, the owner lives there and the trace is fresh, else "Current Resident".
+     * The postcard's name line: "John & Jane Smith or Current Resident" (or
+     * "Jane Smith or Current Resident" with one owner, or when both don't fit in
+     * 40 characters) when the name is approved, the owner lives there and the
+     * trace is fresh, else "Current Resident".
      */
     public static function addresseeFor(?self $owner, Parcel $parcel): string
     {
         $fresh = $owner?->traced_at !== null
             && $owner->traced_at->gte(now()->subDays((int) config('piu.owners.name_max_age_days', 365)));
-        $name = $owner?->fullName();
-
-        if ($fresh && $name !== null && $owner->isApproved() && $owner->livesAt($parcel)) {
-            $line = $name.' or Current Resident';
-            if (mb_strlen($line) <= self::NAME_MAX) {
-                return $line;
+        if ($fresh && $owner->fullName() !== null && $owner->isApproved() && $owner->livesAt($parcel)) {
+            // Both owners when they fit Lob's name line, else the first owner alone.
+            foreach ([$owner->displayName(), $owner->fullName()] as $name) {
+                $line = $name.' or Current Resident';
+                if (mb_strlen($line) <= self::NAME_MAX) {
+                    return $line;
+                }
             }
         }
 

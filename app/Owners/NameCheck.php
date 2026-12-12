@@ -42,8 +42,22 @@ final class NameCheck
         if ($owner === null || ($owner->first_name === null && $owner->last_name === null)) {
             return self::NO_OWNER;
         }
-        $oFirst = self::letters($owner->first_name);
-        $oLast = self::parts($owner->last_name);
+        // Either owner counts: a Joby client named for the second owner is still the owner.
+        $best = self::against($jFirst, $jLast, $owner->first_name, $owner->last_name);
+        if ($best !== self::MATCH && ($owner->second_first_name !== null || $owner->second_last_name !== null)) {
+            $second = self::against($jFirst, $jLast, $owner->second_first_name, $owner->second_last_name ?? $owner->last_name);
+            $rank = [self::DIFFERENT => 0, self::LAST_NAME => 1, self::MATCH => 2];
+            $best = $rank[$second] > $rank[$best] ? $second : $best;
+        }
+
+        return $best;
+    }
+
+    /** @param  list<string>  $jLast */
+    private static function against(string $jFirst, array $jLast, ?string $first, ?string $last): string
+    {
+        $oFirst = self::letters($first);
+        $oLast = self::parts($last);
 
         if ($jLast === [] || $oLast === [] || array_intersect($jLast, $oLast) === []) {
             return self::DIFFERENT;

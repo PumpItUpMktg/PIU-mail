@@ -38,7 +38,7 @@ class OwnerReviewController extends Controller
                 'parcel_id' => $r['piu_parcel_id'],
                 'address' => $r['address'],
                 'city' => $r['city'],
-                'name' => $o?->fullName(),
+                'name' => $o?->displayName(),
                 'owner_occupied' => $o !== null && $p !== null ? $o->livesAt($p) : null,
                 'mail_address' => $o === null ? null : trim(implode(', ', array_filter([$o->mail_address, $o->mail_city, trim($o->mail_state.' '.$o->mail_zip)]))),
                 'phones' => $o === null ? 0 : count($o->keptPhones()),
@@ -46,10 +46,13 @@ class OwnerReviewController extends Controller
                 'detail' => $o === null || $o->fullName() === null ? null : [
                     'first_name' => (string) $o->first_name,
                     'last_name' => (string) $o->last_name,
+                    'second_first_name' => (string) $o->second_first_name,
+                    'second_last_name' => (string) $o->second_last_name,
                     'phones' => array_map(fn ($p) => ['number' => $p['number'], 'type' => (string) ($p['type'] ?? ''),
                         'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true)], (array) $o->phones),
                     'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true)], (array) $o->emails),
                     'joby_phone' => $o->jobyPhone(),
+                    'joby_phone_2' => $o->jobyPhone2(),
                     'joby_email' => $o->jobyEmail(),
                     'edited_at' => $o->edited_at?->setTimezone(config('piu.timezone'))->format('M j, g:i A'),
                 ],
@@ -66,8 +69,9 @@ class OwnerReviewController extends Controller
     }
 
     /**
-     * Correct one home's owner: the name, which phones and emails to keep (and
-     * add), and which phone and email go to Joby. A re-trace keeps all of it.
+     * Correct one home's owner: the name and a second owner, which phones and
+     * emails to keep (and add), and which two phones and one email go to Joby.
+     * A re-trace keeps all of it.
      */
     public function edit(Request $request, TracerfyCsv $csv, string $id, string $parcelId): RedirectResponse
     {
@@ -80,6 +84,8 @@ class OwnerReviewController extends Controller
         $data = $request->validate([
             'first_name' => ['nullable', 'string', 'max:80'],
             'last_name' => ['nullable', 'string', 'max:80'],
+            'second_first_name' => ['nullable', 'string', 'max:80'],
+            'second_last_name' => ['nullable', 'string', 'max:80'],
             'phones' => ['present', 'array', 'max:20'],
             'phones.*.number' => ['required', 'string', 'max:30'],
             'phones.*.type' => ['nullable', 'string', 'max:20'],
@@ -88,6 +94,7 @@ class OwnerReviewController extends Controller
             'emails.*.email' => ['required', 'string', 'email', 'max:255'],
             'emails.*.keep' => ['required', 'boolean'],
             'joby_phone' => ['nullable', 'string', 'max:30'],
+            'joby_phone_2' => ['nullable', 'string', 'max:30'],
             'joby_email' => ['nullable', 'string', 'max:255'],
         ]);
         $first = trim((string) ($data['first_name'] ?? ''));
@@ -120,6 +127,13 @@ class OwnerReviewController extends Controller
             }
         }
         $jobyPhone = TracerfyCsv::phone($data['joby_phone'] ?? null);
+        $jobyPhone2 = TracerfyCsv::phone($data['joby_phone_2'] ?? null);
+        $kept = fn (?string $n) => $n !== null && isset($phones[$n]) && ! in_array($n, $dropPhones, true);
+        $first2 = trim((string) ($data['second_first_name'] ?? ''));
+        $last2 = trim((string) ($data['second_last_name'] ?? ''));
+        if ($first2 === '' && $last2 !== '') {
+            return back()->withErrors(['owner' => 'Give the second owner a first name, or leave both boxes empty.']);
+        }
         $jobyEmail = strtolower(trim((string) ($data['joby_email'] ?? ''))) ?: null;
 
         $owner->forceFill([
@@ -128,7 +142,10 @@ class OwnerReviewController extends Controller
             'phones' => array_values($phones),
             'emails' => $emails,
             'dropped' => ['phones' => $dropPhones, 'emails' => $dropEmails],
-            'joby_phone' => $jobyPhone !== null && isset($phones[$jobyPhone]) && ! in_array($jobyPhone, $dropPhones, true) ? $jobyPhone : null,
+            'second_first_name' => $first2 === '' ? null : $first2,
+            'second_last_name' => $last2 === '' ? null : $last2,
+            'joby_phone' => $kept($jobyPhone) ? $jobyPhone : null,
+            'joby_phone_2' => $kept($jobyPhone2) && $jobyPhone2 !== $jobyPhone ? $jobyPhone2 : null,
             'joby_email' => $jobyEmail !== null && in_array($jobyEmail, $emails, true) && ! in_array($jobyEmail, $dropEmails, true) ? $jobyEmail : null,
             'edited_at' => now(),
             'edited_by' => $request->user()->id,

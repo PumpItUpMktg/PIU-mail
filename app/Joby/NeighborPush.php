@@ -96,6 +96,7 @@ final class NeighborPush
                 continue;
             }
             $phone = $owner->jobyPhone();
+            $phone2 = $owner->jobyPhone2();
             $email = $owner->jobyEmail();
             if ($phone === null && $email === null) {
                 $s['no_contact']++;
@@ -107,17 +108,19 @@ final class NeighborPush
                 .($technician ? " Technician: {$technician}." : '')
                 .($customer ? " Original customer: {$customer}." : '')
                 .($product ? " Product: {$product}." : ''));
-            // Joby takes one phone and one email: the others kept on the review page go in the note.
-            $morePhones = array_values(array_diff(array_column($owner->keptPhones(), 'number'), [$phone]));
+            // Joby takes two phones and one email: the others kept on the review page go in the note.
+            $morePhones = array_values(array_diff(array_column($owner->keptPhones(), 'number'), [$phone, $phone2]));
             $moreEmails = array_values(array_diff($owner->keptEmails(), [$email]));
             $note .= ($morePhones ? ' Other phones: '.implode(', ', $morePhones).'.' : '')
                 .($moreEmails ? ' Other emails: '.implode(', ', $moreEmails).'.' : '');
 
             try {
                 $res = $client->createLead(array_filter([
-                    'first_name' => HomeOwner::titleCase($owner->first_name) ?: null,
-                    'last_name' => HomeOwner::titleCase($owner->last_name) ?: null,
+                    // Both owners, as on the postcard: "John & Jane" + "Smith".
+                    'first_name' => $owner->nameParts()[0] ?: null,
+                    'last_name' => $owner->nameParts()[1] ?: null,
                     'phone' => $phone,
+                    'second_phone' => $phone2,
                     'email' => $email,
                     'address' => (string) $parcel->site_address,
                     'city' => $r->postal_city ?: ($owner->livesAt($parcel) && $owner->mail_city ? $owner->mail_city : SendPostcard::townName((string) $parcel->municipality)),
