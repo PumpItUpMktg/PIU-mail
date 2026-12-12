@@ -182,13 +182,17 @@ final class TracerfyCsv
         return $out;
     }
 
-    /** The rows as a CSV file, for Tracerfy. */
+    /**
+     * The rows as a CSV file, for Tracerfy. Each value is written under its own
+     * header by key, never by position: rows read back from a jsonb column come
+     * with their keys re-sorted (zip, city, state, address, piu_parcel_id).
+     */
     public static function toCsv(array $rows): string
     {
         $f = fopen('php://temp', 'r+');
         fputcsv($f, self::HEADER, ',', '"', '');
         foreach ($rows as $row) {
-            fputcsv($f, array_values($row), ',', '"', '');
+            fputcsv($f, array_map(fn (string $column) => (string) ($row[$column] ?? ''), self::HEADER), ',', '"', '');
         }
         rewind($f);
         $out = (string) stream_get_contents($f);

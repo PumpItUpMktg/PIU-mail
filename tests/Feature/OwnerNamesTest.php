@@ -466,6 +466,23 @@ test('Trace owners: Tracerfy gets the homes, the results come back by address, n
         && $r->isMultipart() && collect($r->data())->firstWhere('name', 'trace_type')['contents'] === 'advanced'
         && str_contains(collect($r->data())->firstWhere('name', 'csv_file')['contents'], '14 N MAIN ST')
         && ! str_contains(collect($r->data())->firstWhere('name', 'csv_file')['contents'], '18 N MAIN ST'));
+    // Every value sits under its own column (rows come back from jsonb with their keys re-sorted),
+    // and the file carries the Target Area's name.
+    Http::assertSent(function (Request $r) {
+        if (! str_ends_with($r->url(), '/v1/api/trace/')) {
+            return false;
+        }
+        $file = collect($r->data())->firstWhere('name', 'csv_file');
+        $lines = array_map(fn ($l) => str_getcsv($l, ',', '"', ''), array_filter(explode("\n", $file['contents'])));
+        $header = array_shift($lines);
+        $sent = array_map(fn ($l) => array_combine($header, $l), $lines);
+        $a = collect($sent)->firstWhere('piu_parcel_id', $this->a->id);
+
+        return $file['filename'] === $this->area->name.'.csv'
+            && $header === ['piu_parcel_id', 'address', 'city', 'state', 'zip']
+            && $a['address'] === '14 N MAIN ST' && $a['state'] === 'NJ' && preg_match('/^\d{5}/', $a['zip']) === 1
+            && collect($r->data())->firstWhere('name', 'address_column')['contents'] === 'address';
+    });
     Queue::assertPushed(PollTracerfyTrace::class, 1);
 
     // Still pending: the job asks again later.
