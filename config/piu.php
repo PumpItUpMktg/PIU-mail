@@ -79,17 +79,16 @@ return [
         'done_status' => 'Done',
         'attribution_days' => (int) env('PIU_ATTRIBUTION_DAYS', 180),
         // Mailed neighbors pushed into Joby as LEADS (owner decision 2026-12-12:
-        // "Leads, we will follow up"). Needs a key that can create leads and
-        // update clients. The tags are CLIENT custom fields in Joby (keys the
-        // owner made 2026-12-12), set on the lead's client after it is made.
+        // "Leads, we will follow up"). Needs a key that can create leads. The
+        // tags are LEAD custom fields in Joby (keys the owner made 2026-12-12).
         'neighbors' => [
             'source' => env('JOBY_NEIGHBOR_SOURCE', 'Neighbor mailer'),
-            'client_fields' => [
-                'neighbor' => env('JOBY_FIELD_NEIGHBOR', 'client_neighbor_mailer'),   // the mailing's name
-                'technician' => env('JOBY_FIELD_TECHNICIAN', 'client_mailer_tech'),
-                'customer' => env('JOBY_FIELD_CUSTOMER', 'client_mailer_customer'),   // "Name, street, Job 1234"
-                'mail_date' => env('JOBY_FIELD_MAIL_DATE', 'client_mailer_date'),
-                'product' => env('JOBY_FIELD_PRODUCT', 'client_mailer_product'),      // original job's job type
+            'lead_fields' => [
+                'neighbor' => env('JOBY_FIELD_NEIGHBOR', 'lead_mailer_neighbor'),   // the mailing's name
+                'technician' => env('JOBY_FIELD_TECHNICIAN', 'lead_mailer_tech'),
+                'customer' => env('JOBY_FIELD_CUSTOMER', 'lead_mailer_customer'),   // "Name, street, Job 1234"
+                'mail_date' => env('JOBY_FIELD_MAIL_DATE', 'lead_mailer_date'),
+                'product' => env('JOBY_FIELD_PRODUCT', 'lead_mailer_product'),      // original job's job type
             ],
         ],
     ],

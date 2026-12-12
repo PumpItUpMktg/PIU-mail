@@ -72,7 +72,7 @@ final class JobyClient
      * second open lead from the same source within 24 hours.
      *
      * @param  array<string, mixed>  $lead
-     * @return array{id: ?string, client_id: ?string, existing: bool}
+     * @return array{id: ?string, existing: bool, custom_fields: array<mixed>}
      */
     public function createLead(array $lead): array
     {
@@ -80,21 +80,9 @@ final class JobyClient
 
         return [
             'id' => ($id = $res->json('data.id')) !== null ? (string) $id : null,
-            'client_id' => ($cid = $res->json('data.client_id')) !== null ? (string) $cid : null,
             'existing' => (bool) ($res->json('existing_open_lead') ?? $res->json('data.existing_open_lead') ?? false),
+            'custom_fields' => (array) ($res->json('data.custom_fields') ?? []),
         ];
-    }
-
-    /**
-     * Set custom fields on a Joby client (PATCH /clients/{id}); returns the
-     * client's custom fields as Joby sends them back.
-     *
-     * @param  array<string, string>  $fields
-     * @return array<mixed>
-     */
-    public function updateClientFields(string $clientId, array $fields): array
-    {
-        return (array) ($this->send('patch', 'clients/'.rawurlencode($clientId), ['custom_fields' => $fields])->json('data.custom_fields') ?? []);
     }
 
     /**

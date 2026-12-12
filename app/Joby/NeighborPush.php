@@ -20,8 +20,8 @@ use Throwable;
  * Adds the mailed neighbors of one mailing to Joby as LEADS (owner decision
  * 2026-12-12: "Leads, we will follow up"), each with the owner's name, primary
  * phone, first email and the home's address, lead source "Neighbor mailer".
- * Then it sets five CLIENT custom fields on the lead's client (keys the owner
- * made in Joby): the mailing, the technician, the original customer ("Name,
+ * Each lead also gets five LEAD custom fields (keys the owner made in Joby):
+ * the mailing, the technician, the original customer ("Name,
  * street, Job 1234", so same-name customers can't be confused), the mail date
  * and the product (the original job's type). The same text also goes in the
  * lead's internal note, in case Joby doesn't take the fields.
@@ -46,7 +46,7 @@ final class NeighborPush
         $client = new JobyClient($key);
         $area = TargetArea::withoutGlobalScopes()->findOrFail($mailing->target_area_id);
         [$technician, $customer, $product] = $this->origin($area, $client);
-        $fieldKeys = array_filter((array) config('piu.joby.neighbors.client_fields'));
+        $fieldKeys = array_filter((array) config('piu.joby.neighbors.lead_fields'));
         $source = (string) config('piu.joby.neighbors.source', 'Neighbor mailer');
         $mailDate = $mailing->mail_date?->toDateString();
 
@@ -63,7 +63,7 @@ final class NeighborPush
             ->merge($keys->filter(fn ($k) => $jobs->contains('address_key', $k))->keys())->flip();
 
         $s = ['added' => 0, 'linked' => 0, 'already' => 0, 'customer' => 0, 'no_name' => 0, 'no_contact' => 0, 'failed' => 0,
-            'custom_fields_kept' => null, 'fields_error' => null, 'error' => null];
+            'custom_fields_kept' => null, 'error' => null];
         $tags = array_filter([
             $fieldKeys['neighbor'] ?? '' => $mailing->name,
             $fieldKeys['technician'] ?? '' => $technician,
@@ -116,6 +116,7 @@ final class NeighborPush
                     'job_source' => $source,
                     'ad_source' => $source,
                     'notes_internal' => $note,
+                    'custom_fields' => $tags,
                 ], fn ($v) => $v !== null && $v !== '' && $v !== []));
             } catch (Throwable $e) {
                 $message = mb_substr($e->getMessage(), 0, 300);
@@ -133,16 +134,9 @@ final class NeighborPush
             $owner->forceFill(['joby_lead_id' => $res['id'], 'joby_pushed_at' => now(), 'joby_push_error' => null])->save();
             $res['existing'] ? $s['linked']++ : $s['added']++;
 
-            // The tags are Joby CLIENT custom fields: set them on the lead's client.
-            // A key that can't update clients fails the same way every time, so
-            // after the first refusal only the leads go in (the note has the tags).
-            if ($tags !== [] && $res['client_id'] !== null && $s['fields_error'] === null) {
-                try {
-                    $kept = $client->updateClientFields($res['client_id'], $tags);
-                    $s['custom_fields_kept'] ??= array_diff(array_keys($tags), self::fieldNames($kept)) === [];
-                } catch (Throwable $e) {
-                    $s['fields_error'] = 'Leads were added, but the client fields were not saved: '.mb_substr($e->getMessage(), 0, 250);
-                }
+            // Joby answers with the new lead's custom fields; an existing open lead keeps its own.
+            if ($tags !== [] && ! $res['existing']) {
+                $s['custom_fields_kept'] ??= array_diff(array_keys($tags), self::fieldNames($res['custom_fields'])) === [];
             }
         }
 

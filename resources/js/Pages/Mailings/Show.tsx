@@ -51,7 +51,6 @@ type PushSummary = {
     no_contact?: number;
     failed?: number;
     custom_fields_kept?: boolean | null;
-    fields_error?: string | null;
     error?: string | null;
 };
 type Joby = { can_push: boolean; started_at: string | null; finished_at: string | null; summary: PushSummary | null; named: number };
@@ -241,7 +240,7 @@ function JobyPanel({ mailing, joby, pushing, error }: { mailing: Mailing; joby: 
             {joby.started_at === null ? (
                 <>
                     <p className="text-slate-700">
-                        Adds each mailed home with an owner name and a phone or email to Joby as a lead, and fills its client's mailer fields: this mailing, the technician, the original customer, the mail date and the product.
+                        Adds each mailed home with an owner name and a phone or email to Joby as a lead, with its mailer fields: this mailing, the technician, the original customer, the mail date and the product.
                         {joby.named === 0 && ' No home in this mailing has an owner name yet.'}
                     </p>
                     {joby.can_push && (
@@ -271,9 +270,8 @@ function JobyPanel({ mailing, joby, pushing, error }: { mailing: Mailing; joby: 
                         </ul>
                     )}
                     {s?.custom_fields_kept === false && (
-                        <p className="text-amber-800">Joby didn't keep the client fields. Check their keys in Joby; the same details are in each lead's internal note.</p>
+                        <p className="text-amber-800">Joby didn't keep the mailer fields. Check their keys in Joby; the same details are in each lead's internal note.</p>
                     )}
-                    {s?.fields_error && <p className="text-amber-800">{s.fields_error}</p>}
                     {s?.error && <p className="text-red-700">{s.error}</p>}
                 </>
             )}

@@ -325,14 +325,15 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
 - **Add to Joby** (mailing page, Office, once per mailing, never test mode):
   `PushNeighborsToJoby` > `NeighborPush` adds each mailed home with an owner
   name and a phone or email as a Joby LEAD (source `JOBY_NEIGHBOR_SOURCE`,
-  "Neighbor mailer"), then sets five Joby CLIENT custom fields on the lead's
-  client (`PATCH /clients/{id}`), keys in `piu.joby.neighbors.client_fields`:
+  "Neighbor mailer"), with five Joby LEAD custom fields sent in the same
+  `POST /leads` (`custom_fields`), keys in `piu.joby.neighbors.lead_fields`:
   mailing name, technician, original customer ("Name, street, Job 1234"),
   mail date, product (original job type). Same text in the lead's internal
   note. Skips homes already added, homes that are Joby customers (by address:
   parcel or street+ZIP key, never by name), no name, no contact. A 401/403 on
-  leads stops the run; a refusal on clients stops only the field updates.
-  Writes never retry on 5xx. Needs a key with `leads:create` and client update.
+  leads stops the run. If Joby's answer lacks the fields, the mailing page says
+  so (`custom_fields_kept`). Writes never retry on 5xx. Needs a key with
+  `leads:create` only; nothing writes to Joby clients.
 - Leads we add come back through the sync as `joby_jobs.neighbor_lead = true`
   and count as "neighbor follow-ups", not postcard responses.
 - **Daniel's Law** (`SuppressionReason::DanielsLaw`, N.J.S.A. 56:8-166.1): a

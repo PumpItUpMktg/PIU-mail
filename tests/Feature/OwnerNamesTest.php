@@ -278,11 +278,8 @@ function neighborJobyFake(int $createStatus = 200): void
         }
         if ($r->method() === 'POST' && str_ends_with($r->url(), '/v1/leads')) {
             return $createStatus === 200
-                ? Http::response(['data' => ['id' => 'lead_new_'.Str::random(4), 'client_id' => 'cli_new']])
+                ? Http::response(['data' => ['id' => 'lead_new_'.Str::random(4), 'custom_fields' => $r['custom_fields'] ?? []]])
                 : Http::response(['error' => ['message' => 'Key joby_live_SECRET lacks leads:create']], $createStatus);
-        }
-        if ($r->method() === 'PATCH' && str_contains($r->url(), '/v1/clients/cli_new')) {
-            return Http::response(['data' => ['id' => 'cli_new', 'custom_fields' => $r['custom_fields']]]);
         }
 
         return Http::response([], 404);
@@ -308,12 +305,13 @@ test('Add to Joby: mailed neighbors with a name and a phone or email become lead
     Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/leads')
         && $r['first_name'] === 'Jane' && $r['last_name'] === 'Doe' && $r['phone'] === '9735550101' && $r['email'] === 'jane@example.com'
         && $r['address'] === '14 N MAIN ST' && $r['city'] === 'PARSIPPANY' && $r['postal_code'] === '07054' && $r['ad_source'] === 'Neighbor mailer'
-        && ! isset($r['custom_fields']) && str_contains($r['notes_internal'], 'Original customer: Pat Origin, 12 N Main St, Job 1001. Product: Sump Pump Install.'));
-    Http::assertSent(fn (Request $r) => $r->method() === 'PATCH' && str_ends_with($r->url(), '/v1/clients/cli_new') && $r['custom_fields'] === [
-        'client_neighbor_mailer' => $mailing->name, 'client_mailer_tech' => 'Mike Tech', 'client_mailer_customer' => 'Pat Origin, 12 N Main St, Job 1001',
-        'client_mailer_date' => '2026-12-01', 'client_mailer_product' => 'Sump Pump Install',
-    ]);
-    Http::assertSentCount(3); // one read of the original job, one lead, its client's fields
+        && str_contains($r['notes_internal'], 'Original customer: Pat Origin, 12 N Main St, Job 1001. Product: Sump Pump Install.')
+        && $r['custom_fields'] === [
+            'lead_mailer_neighbor' => $mailing->name, 'lead_mailer_tech' => 'Mike Tech', 'lead_mailer_customer' => 'Pat Origin, 12 N Main St, Job 1001',
+            'lead_mailer_date' => '2026-12-01', 'lead_mailer_product' => 'Sump Pump Install',
+        ]);
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/v1/clients'));
+    Http::assertSentCount(2); // one read of the original job, one lead with its fields
     expect(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->value('joby_lead_id'))->toStartWith('lead_new_')
         ->and($mailing->fresh()->joby_push_summary['added'])->toBe(1);
 
@@ -366,21 +364,18 @@ test('Daniel\'s Law notice: owner data for the home is deleted, it is never mail
         ->and(Suppression::withoutGlobalScopes()->where('reason', SuppressionReason::DanielsLaw)->count())->toBe(1);
 });
 
-test('Add to Joby: a key that cannot update clients still adds the leads, says the fields were not saved, and tries the fields only once', function () {
+test('Add to Joby: when Joby drops the mailer fields the leads still go in, and the mailing says the fields were not kept', function () {
     ownerOf($this->a);
     ownerOf($this->b);
-    Http::fake(function (Request $r) {
-        if ($r->method() === 'POST') {
-            return Http::response(['data' => ['id' => 'lead_'.Str::random(5), 'client_id' => 'cli_'.Str::random(5)]]);
-        }
-
-        return Http::response(['error' => ['message' => 'Key joby_live_SECRET lacks clients:update']], 403);
-    });
+    Http::fake(fn (Request $r) => $r->method() === 'POST'
+        ? Http::response(['data' => ['id' => 'lead_'.Str::random(5), 'custom_fields' => []]])
+        : Http::response([], 404));
 
     $s = app(NeighborPush::class)->run(sentMailing([$this->a, $this->b]));
 
     expect($s['added'])->toBe(2)
         ->and($s['error'])->toBeNull()
-        ->and($s['fields_error'])->toContain('client fields were not saved')->toContain('HTTP 403')->not->toContain('joby_live_SECRET');
-    Http::assertSentCount(3); // two leads, one refused client update
+        ->and($s['custom_fields_kept'])->toBeFalse();
+    Http::assertSent(fn (Request $r) => $r['custom_fields']['lead_mailer_neighbor'] !== '' && str_contains($r['notes_internal'], 'Neighbor mailer'));
+    Http::assertSentCount(2); // two leads, nothing else
 });
