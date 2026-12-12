@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\JobyController;
 use App\Http\Controllers\LobWebhookController;
 use App\Http\Controllers\MailingController;
+use App\Http\Controllers\OwnerReviewController;
 use App\Http\Controllers\ParcelController;
 use App\Http\Controllers\PostcardDesignController;
 use App\Http\Controllers\SuppressionController;
@@ -41,6 +42,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/target-areas/{id}/tracerfy', [TargetAreaController::class, 'tracerfyUpload'])->name('target-areas.tracerfy.upload');
     Route::get('/target-areas/{id}/tracerfy/balance', [TargetAreaController::class, 'tracerfyBalance'])->name('target-areas.tracerfy.balance');
     Route::post('/target-areas/{id}/tracerfy/trace', [TargetAreaController::class, 'tracerfyTrace'])->name('target-areas.tracerfy.trace');
+    Route::get('/target-areas/{id}/owners', [OwnerReviewController::class, 'show'])->name('target-areas.owners');
+    Route::put('/target-areas/{id}/owners', [OwnerReviewController::class, 'update'])->name('target-areas.owners.update');
+    Route::patch('/target-areas/{id}/owners/{parcelId}', [OwnerReviewController::class, 'edit'])->name('target-areas.owners.edit');
     Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
         ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');
 

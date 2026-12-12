@@ -345,7 +345,8 @@ class TargetAreaController extends Controller
             $s['not_in_area'] ? "{$s['not_in_area']} not in this area" : null,
         ]);
 
-        return back()->with('success', "Owner names saved for {$s['saved']} of {$s['rows']} homes".($extra ? ' ('.implode(', ', $extra).')' : '').'.');
+        return back()->with('success', "Owner names saved for {$s['saved']} of {$s['rows']} homes".($extra ? ' ('.implode(', ', $extra).')' : '').'.'
+            .($s['saved'] > 0 ? ' Review them before they go on postcards or into Joby.' : ''));
     }
 
     /** Tracerfy's credit balance, for the "Trace owners" confirm box. Reads only. */
@@ -385,7 +386,7 @@ class TargetAreaController extends Controller
     {
         $rows = app(TracerfyCsv::class)->rows($area);
         $ids = array_column($rows, 'piu_parcel_id');
-        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails']);
+        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails', 'dropped', 'review_status']);
         $plan = app(TracerfyTraces::class)->plan($area);
         $last = TracerfyTrace::query()->where('target_area_id', $area->id)->latest()->first();
         $tz = config('piu.timezone');
@@ -393,7 +394,9 @@ class TargetAreaController extends Controller
         return [
             'homes' => count($rows),
             'named' => $owners->count(),
-            'with_contact' => $owners->filter(fn (HomeOwner $o) => ! empty($o->phones) || ! empty($o->emails))->count(),
+            'approved' => $owners->where('review_status', HomeOwner::APPROVED)->count(),
+            'pending' => $owners->where('review_status', HomeOwner::PENDING)->count(),
+            'with_contact' => $owners->filter(fn (HomeOwner $o) => $o->keptPhones() !== [] || $o->keptEmails() !== [])->count(),
             'traced_at' => $owners->max('traced_at')?->setTimezone($tz)->format('M j, Y'),
             'code_cities' => count(array_filter($rows, fn ($r) => TracerfyCsv::cityIsCode($r['city']))),
             'trace' => [

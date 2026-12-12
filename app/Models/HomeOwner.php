@@ -18,11 +18,67 @@ class HomeOwner extends Model
     /** Lob's limit for the name line. */
     public const NAME_MAX = 40;
 
+    /** Review: a name is used on postcards and in Joby only once a person approves it. */
+    public const PENDING = 'pending';
+
+    public const APPROVED = 'approved';
+
+    public const REJECTED = 'rejected';
+
     protected $guarded = ['id'];
 
     protected function casts(): array
     {
-        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime'];
+        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array'];
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->review_status === self::APPROVED;
+    }
+
+    /** @return list<array{number: string, type: string}> phones nobody set aside */
+    public function keptPhones(): array
+    {
+        $drop = (array) ($this->dropped['phones'] ?? []);
+
+        return array_values(array_filter((array) $this->phones, fn ($p) => ! in_array($p['number'] ?? '', $drop, true)));
+    }
+
+    /** @return list<string> emails nobody set aside */
+    public function keptEmails(): array
+    {
+        $drop = (array) ($this->dropped['emails'] ?? []);
+
+        return array_values(array_filter((array) $this->emails, fn ($e) => ! in_array($e, $drop, true)));
+    }
+
+    /** The phone for the Joby lead: the one a person chose, else the first mobile, else Tracerfy's primary, else the first kept. */
+    public function jobyPhone(): ?string
+    {
+        $kept = $this->keptPhones();
+        $numbers = array_column($kept, 'number');
+        if ($this->joby_phone !== null && in_array($this->joby_phone, $numbers, true)) {
+            return $this->joby_phone;
+        }
+        foreach ($kept as $p) {
+            if (str_contains(strtolower((string) ($p['type'] ?? '')), 'mobile')) {
+                return $p['number'];
+            }
+        }
+        if ($this->primary_phone !== null && in_array($this->primary_phone, $numbers, true)) {
+            return $this->primary_phone;
+        }
+
+        return $numbers[0] ?? null;
+    }
+
+    /** The email for the Joby lead: the one a person chose, else the first kept. */
+    public function jobyEmail(): ?string
+    {
+        $kept = $this->keptEmails();
+
+        return $this->joby_email !== null && in_array($this->joby_email, $kept, true) ? $this->joby_email : ($kept[0] ?? null);
     }
 
     /** @return BelongsTo<Parcel, $this> */
@@ -69,8 +125,8 @@ class HomeOwner extends Model
     }
 
     /**
-     * The postcard's name line: "Jane Smith or Current Resident" when the owner
-     * lives there and the trace is fresh, else "Current Resident".
+     * The postcard's name line: "Jane Smith or Current Resident" when the name
+     * is approved, the owner lives there and the trace is fresh, else "Current Resident".
      */
     public static function addresseeFor(?self $owner, Parcel $parcel): string
     {
@@ -78,7 +134,7 @@ class HomeOwner extends Model
             && $owner->traced_at->gte(now()->subDays((int) config('piu.owners.name_max_age_days', 365)));
         $name = $owner?->fullName();
 
-        if ($fresh && $name !== null && $owner->livesAt($parcel)) {
+        if ($fresh && $name !== null && $owner->isApproved() && $owner->livesAt($parcel)) {
             $line = $name.' or Current Resident';
             if (mb_strlen($line) <= self::NAME_MAX) {
                 return $line;

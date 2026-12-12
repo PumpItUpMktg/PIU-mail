@@ -112,7 +112,7 @@ final class TracerfyCsv
 
                     continue;
                 }
-                HomeOwner::query()->updateOrCreate(['tenant_id' => $area->tenant_id, 'parcel_id' => $id], [
+                $values = [
                     'target_area_id' => $area->id,
                     'first_name' => $first,
                     'last_name' => $last,
@@ -127,7 +127,24 @@ final class TracerfyCsv
                     'source' => 'tracerfy',
                     'traced_at' => now(),
                     'joby_push_error' => null,
-                ]);
+                    // New or re-traced: waits for a person's review before it is used.
+                    'review_status' => HomeOwner::PENDING,
+                    'reviewed_at' => null,
+                    'reviewed_by' => null,
+                ];
+                $had = HomeOwner::query()->where('parcel_id', $id)->first();
+                if ($had?->edited_at !== null) {
+                    // A person corrected this home: keep the name and their choices, and add
+                    // only numbers and emails we didn't have (not chosen for Joby).
+                    $values['first_name'] = $had->first_name;
+                    $values['last_name'] = $had->last_name;
+                    $known = array_column((array) $had->phones, 'number');
+                    $values['phones'] = array_merge((array) $had->phones, array_values(array_filter($values['phones'], fn ($p) => ! in_array($p['number'], $known, true))));
+                    $values['emails'] = array_values(array_unique(array_merge((array) $had->emails, $values['emails'])));
+                    $values['primary_phone'] = $had->primary_phone ?? $values['primary_phone'];
+                    $values['primary_phone_type'] = $had->primary_phone_type ?? $values['primary_phone_type'];
+                }
+                HomeOwner::query()->updateOrCreate(['tenant_id' => $area->tenant_id, 'parcel_id' => $id], $values);
                 $stats['saved']++;
                 $saved[] = $id;
             }
@@ -242,7 +259,7 @@ final class TracerfyCsv
         return $v === '' ? null : mb_substr($v, 0, $max);
     }
 
-    private static function phone(mixed $v): ?string
+    public static function phone(mixed $v): ?string
     {
         $d = (string) preg_replace('/\D/', '', (string) $v);
         if (strlen($d) === 11 && $d[0] === '1') {

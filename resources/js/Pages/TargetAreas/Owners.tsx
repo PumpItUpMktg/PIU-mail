@@ -1,0 +1,339 @@
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Fragment, useMemo, useState } from 'react';
+import Layout from '../../components/Layout';
+
+type Row = {
+    parcel_id: string;
+    address: string;
+    city: string;
+    name: string | null;
+    owner_occupied: boolean | null;
+    mail_address: string | null;
+    phones: number;
+    emails: number;
+    status: 'pending' | 'approved' | 'rejected' | 'not_found';
+    traced_at: string | null;
+    detail: Detail | null;
+};
+
+type Detail = {
+    first_name: string;
+    last_name: string;
+    phones: { number: string; type: string; keep: boolean }[];
+    emails: { email: string; keep: boolean }[];
+    joby_phone: string | null;
+    joby_email: string | null;
+    edited_at: string | null;
+};
+
+type Props = {
+    area: { id: string; name: string };
+    homes: Row[];
+    canReview: boolean;
+};
+
+const STATUS: Record<Row['status'], string> = {
+    pending: 'Waiting for review',
+    approved: 'Approved',
+    rejected: 'Set aside',
+    not_found: 'No name found',
+};
+
+/**
+ * Review owner names after a trace or upload. Ticked names go on postcards and
+ * into Joby; unticked ones mail as "Current Resident". A home the owner doesn't
+ * live in starts unticked.
+ */
+export default function Owners({ area, homes, canReview }: Props) {
+    const named = homes.filter((h) => h.status !== 'not_found');
+    const start = () => new Set(named.filter((h) => h.status === 'approved' || (h.status === 'pending' && h.owner_occupied)).map((h) => h.parcel_id));
+    const [ticked, setTicked] = useState<Set<string>>(start);
+    const [saving, setSaving] = useState(false);
+    const [editing, setEditing] = useState<string | null>(null);
+
+    const counts = useMemo(
+        () => ({
+            pending: named.filter((h) => h.status === 'pending').length,
+            occupied: named.filter((h) => h.owner_occupied).length,
+            notFound: homes.length - named.length,
+        }),
+        [homes],
+    );
+
+    const toggle = (id: string) =>
+        setTicked((t) => {
+            const next = new Set(t);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    const pick = (rows: Row[]) => setTicked(new Set(rows.map((h) => h.parcel_id)));
+
+    function save() {
+        setSaving(true);
+        router.put(`/target-areas/${area.id}/owners`, { approved: [...ticked] }, { onFinish: () => setSaving(false) });
+    }
+
+    return (
+        <Layout>
+            <Head title={`Owner names · ${area.name}`} />
+            <div className="mx-auto max-w-5xl space-y-4 p-4">
+                <div>
+                    <Link href={`/target-areas/${area.id}`} className="text-sm text-slate-600 underline">
+                        Back to {area.name}
+                    </Link>
+                    <h1 className="mt-1 font-mono text-xl font-semibold">Owner names · {area.name}</h1>
+                    <p className="text-sm text-slate-600">
+                        {named.length} of {homes.length} homes have an owner name, {counts.occupied} owner-occupied, {counts.pending} waiting for
+                        review. Ticked names go on postcards and into Joby; the rest mail as "Current Resident".
+                    </p>
+                </div>
+
+                {canReview && named.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-white p-3 text-sm">
+                        <span className="text-slate-700">{ticked.size} ticked</span>
+                        <button onClick={() => pick(named)} className="rounded border border-slate-300 px-3 py-1.5">
+                            Tick all named
+                        </button>
+                        <button onClick={() => pick(named.filter((h) => h.owner_occupied))} className="rounded border border-slate-300 px-3 py-1.5">
+                            Tick owner-occupied
+                        </button>
+                        <button onClick={() => pick([])} className="rounded border border-slate-300 px-3 py-1.5">
+                            None
+                        </button>
+                        <button onClick={save} disabled={saving} className="ml-auto rounded bg-green-700 px-3 py-1.5 text-white disabled:opacity-50">
+                            {saving ? 'Saving…' : `Approve ${ticked.size} ticked`}
+                        </button>
+                    </div>
+                )}
+                {!canReview && <p className="text-sm text-slate-500">Approve the Target Area first to review its owner names.</p>}
+
+                <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                    <table className="w-full text-left text-sm">
+                        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                            <tr>
+                                <th className="p-2"></th>
+                                <th className="p-2">Home</th>
+                                <th className="p-2">Owner</th>
+                                <th className="p-2">Owner-occupied</th>
+                                <th className="p-2">Phone / email</th>
+                                <th className="p-2">Status</th>
+                                <th className="p-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {homes.map((h) => (
+                                <Fragment key={h.parcel_id}>
+                                    <tr className="border-t border-slate-100 align-top">
+                                        <td className="p-2">
+                                            {h.status !== 'not_found' && (
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`Approve ${h.address}`}
+                                                    checked={ticked.has(h.parcel_id)}
+                                                    disabled={!canReview}
+                                                    onChange={() => toggle(h.parcel_id)}
+                                                />
+                                            )}
+                                        </td>
+                                        <td className="p-2">
+                                            {h.address}
+                                            <div className="text-xs text-slate-500">{h.city}</div>
+                                        </td>
+                                        <td className="p-2">{h.name ?? <span className="text-slate-400">none</span>}</td>
+                                        <td className="p-2">
+                                            {h.owner_occupied === null ? (
+                                                <span className="text-slate-400">n/a</span>
+                                            ) : h.owner_occupied ? (
+                                                'Yes'
+                                            ) : (
+                                                <>
+                                                    <span className="text-amber-800">No</span>
+                                                    {h.mail_address && <div className="text-xs text-slate-500">Mails to {h.mail_address}</div>}
+                                                </>
+                                            )}
+                                        </td>
+                                        <td className="p-2">
+                                            {h.status === 'not_found'
+                                                ? ''
+                                                : `${h.phones} phone${h.phones === 1 ? '' : 's'}, ${h.emails} email${h.emails === 1 ? '' : 's'}`}
+                                        </td>
+                                        <td className="p-2">
+                                            {STATUS[h.status]}
+                                            {h.traced_at && <div className="text-xs text-slate-500">traced {h.traced_at}</div>}
+                                            {h.detail?.edited_at && <div className="text-xs text-slate-500">edited {h.detail.edited_at}</div>}
+                                        </td>
+                                        <td className="p-2">
+                                            {canReview && h.detail && (
+                                                <button
+                                                    onClick={() => setEditing(editing === h.parcel_id ? null : h.parcel_id)}
+                                                    className="rounded border border-slate-300 px-2 py-1 text-xs"
+                                                >
+                                                    {editing === h.parcel_id ? 'Close' : 'Edit'}
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                    {editing === h.parcel_id && h.detail && (
+                                        <tr className="bg-slate-50">
+                                            <td colSpan={7} className="p-3">
+                                                <EditOwner areaId={area.id} home={h} detail={h.detail} onDone={() => setEditing(null)} />
+                                            </td>
+                                        </tr>
+                                    )}
+                                </Fragment>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </Layout>
+    );
+}
+
+/**
+ * Correct one owner: the name, which phones and emails to keep (or add), and
+ * which phone and email go to Joby (Joby takes one of each; the other kept ones
+ * go in the lead's note). A later trace keeps these choices.
+ */
+function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row; detail: Detail; onDone: () => void }) {
+    const { errors } = usePage<{ errors: Record<string, string> }>().props;
+    const [first, setFirst] = useState(detail.first_name);
+    const [last, setLast] = useState(detail.last_name);
+    const [phones, setPhones] = useState(detail.phones);
+    const [emails, setEmails] = useState(detail.emails);
+    const [jobyPhone, setJobyPhone] = useState(detail.joby_phone);
+    const [jobyEmail, setJobyEmail] = useState(detail.joby_email);
+    const [newPhone, setNewPhone] = useState('');
+    const [newEmail, setNewEmail] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    function save() {
+        const extraPhone = newPhone.trim() ? [{ number: newPhone.trim(), type: 'added', keep: true }] : [];
+        const extraEmail = newEmail.trim() ? [{ email: newEmail.trim(), keep: true }] : [];
+        setSaving(true);
+        router.patch(
+            `/target-areas/${areaId}/owners/${home.parcel_id}`,
+            {
+                first_name: first,
+                last_name: last,
+                phones: [...phones, ...extraPhone],
+                emails: [...emails, ...extraEmail],
+                joby_phone: jobyPhone,
+                joby_email: jobyEmail,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: onDone,
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+
+    const fmt = (n: string) => (n.length === 10 ? `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}` : n);
+
+    return (
+        <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+                <label className="block">
+                    <span className="text-xs text-slate-600">First name</span>
+                    <input
+                        value={first}
+                        onChange={(e) => setFirst(e.target.value)}
+                        maxLength={80}
+                        className="mt-1 block rounded border border-slate-300 px-2 py-1"
+                    />
+                </label>
+                <label className="block">
+                    <span className="text-xs text-slate-600">Last name</span>
+                    <input
+                        value={last}
+                        onChange={(e) => setLast(e.target.value)}
+                        maxLength={80}
+                        className="mt-1 block rounded border border-slate-300 px-2 py-1"
+                    />
+                </label>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+                <fieldset className="space-y-1">
+                    <legend className="text-xs font-medium uppercase tracking-wide text-slate-500">Phones: keep, and the one for Joby</legend>
+                    {phones.length === 0 && <p className="text-slate-500">No phones.</p>}
+                    {phones.map((p, i) => (
+                        <div key={p.number} className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                aria-label={`Keep ${p.number}`}
+                                checked={p.keep}
+                                onChange={() => setPhones(phones.map((x, j) => (j === i ? { ...x, keep: !x.keep } : x)))}
+                            />
+                            <span className={p.keep ? '' : 'text-slate-400 line-through'}>{fmt(p.number)}</span>
+                            <span className="text-xs text-slate-500">{p.type}</span>
+                            <label className="ml-auto flex items-center gap-1 text-xs">
+                                <input
+                                    type="radio"
+                                    name={`jp-${home.parcel_id}`}
+                                    disabled={!p.keep}
+                                    checked={jobyPhone === p.number}
+                                    onChange={() => setJobyPhone(p.number)}
+                                />
+                                Joby
+                            </label>
+                        </div>
+                    ))}
+                    <input
+                        value={newPhone}
+                        onChange={(e) => setNewPhone(e.target.value)}
+                        placeholder="Add a phone"
+                        className="w-full rounded border border-slate-300 px-2 py-1"
+                    />
+                </fieldset>
+
+                <fieldset className="space-y-1">
+                    <legend className="text-xs font-medium uppercase tracking-wide text-slate-500">Emails: keep, and the one for Joby</legend>
+                    {emails.length === 0 && <p className="text-slate-500">No emails.</p>}
+                    {emails.map((e, i) => (
+                        <div key={e.email} className="flex items-center gap-2">
+                            <input
+                                type="checkbox"
+                                aria-label={`Keep ${e.email}`}
+                                checked={e.keep}
+                                onChange={() => setEmails(emails.map((x, j) => (j === i ? { ...x, keep: !x.keep } : x)))}
+                            />
+                            <span className={e.keep ? 'break-all' : 'break-all text-slate-400 line-through'}>{e.email}</span>
+                            <label className="ml-auto flex items-center gap-1 text-xs">
+                                <input
+                                    type="radio"
+                                    name={`je-${home.parcel_id}`}
+                                    disabled={!e.keep}
+                                    checked={jobyEmail === e.email}
+                                    onChange={() => setJobyEmail(e.email)}
+                                />
+                                Joby
+                            </label>
+                        </div>
+                    ))}
+                    <input
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        placeholder="Add an email"
+                        className="w-full rounded border border-slate-300 px-2 py-1"
+                    />
+                </fieldset>
+            </div>
+
+            <p className="text-xs text-slate-500">
+                Joby gets the phone and email marked Joby; the other kept ones go in the lead's note. A later trace keeps these choices.
+            </p>
+            {Object.keys(errors).length > 0 && <p className="text-red-700">{errors.owner ?? Object.values(errors)[0]}</p>}
+            <div className="flex gap-2">
+                <button onClick={save} disabled={saving} className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50">
+                    {saving ? 'Saving…' : 'Save'}
+                </button>
+                <button onClick={onDone} className="rounded border border-slate-300 px-3 py-1.5">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    );
+}

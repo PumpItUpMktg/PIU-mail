@@ -1,0 +1,162 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\CheckJobyNames;
+use App\Models\HomeOwner;
+use App\Models\Parcel;
+use App\Models\TargetArea;
+use App\Owners\TracerfyCsv;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Review owner names for one Target Area after a trace or an upload. Only
+ * approved names go on postcards and into Joby; the rest mail as "Current
+ * Resident" (owner decision 2026-12-12).
+ */
+class OwnerReviewController extends Controller
+{
+    public function show(Request $request, TracerfyCsv $csv, string $id): Response
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('view', $area);
+
+        $rows = $csv->rows($area);
+        $ids = array_column($rows, 'piu_parcel_id');
+        $parcels = Parcel::query()->whereIn('id', $ids)->get(['id', 'site_address', 'site_zip'])->keyBy('id');
+        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get()->keyBy('parcel_id');
+
+        $homes = collect($rows)->map(function (array $r) use ($parcels, $owners) {
+            $o = $owners[$r['piu_parcel_id']] ?? null;
+            $p = $parcels[$r['piu_parcel_id']] ?? null;
+
+            return [
+                'parcel_id' => $r['piu_parcel_id'],
+                'address' => $r['address'],
+                'city' => $r['city'],
+                'name' => $o?->fullName(),
+                'owner_occupied' => $o !== null && $p !== null ? $o->livesAt($p) : null,
+                'mail_address' => $o === null ? null : trim(implode(', ', array_filter([$o->mail_address, $o->mail_city, trim($o->mail_state.' '.$o->mail_zip)]))),
+                'phones' => $o === null ? 0 : count($o->keptPhones()),
+                'emails' => $o === null ? 0 : count($o->keptEmails()),
+                'detail' => $o === null || $o->fullName() === null ? null : [
+                    'first_name' => (string) $o->first_name,
+                    'last_name' => (string) $o->last_name,
+                    'phones' => array_map(fn ($p) => ['number' => $p['number'], 'type' => (string) ($p['type'] ?? ''),
+                        'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true)], (array) $o->phones),
+                    'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true)], (array) $o->emails),
+                    'joby_phone' => $o->jobyPhone(),
+                    'joby_email' => $o->jobyEmail(),
+                    'edited_at' => $o->edited_at?->setTimezone(config('piu.timezone'))->format('M j, g:i A'),
+                ],
+                'status' => $o === null || $o->fullName() === null ? 'not_found' : $o->review_status,
+                'traced_at' => $o?->traced_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+            ];
+        })->values();
+
+        return Inertia::render('TargetAreas/Owners', [
+            'area' => ['id' => $area->id, 'name' => $area->name],
+            'homes' => $homes,
+            'canReview' => $request->user()->can('mail', $area),
+        ]);
+    }
+
+    /**
+     * Correct one home's owner: the name, which phones and emails to keep (and
+     * add), and which phone and email go to Joby. A re-trace keeps all of it.
+     */
+    public function edit(Request $request, TracerfyCsv $csv, string $id, string $parcelId): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $row = collect($csv->rows($area))->firstWhere('piu_parcel_id', $parcelId);
+        abort_if($row === null, 404);
+        $owner = HomeOwner::query()->where('parcel_id', $parcelId)->firstOrFail();
+
+        $data = $request->validate([
+            'first_name' => ['nullable', 'string', 'max:80'],
+            'last_name' => ['nullable', 'string', 'max:80'],
+            'phones' => ['present', 'array', 'max:20'],
+            'phones.*.number' => ['required', 'string', 'max:30'],
+            'phones.*.type' => ['nullable', 'string', 'max:20'],
+            'phones.*.keep' => ['required', 'boolean'],
+            'emails' => ['present', 'array', 'max:20'],
+            'emails.*.email' => ['required', 'string', 'email', 'max:255'],
+            'emails.*.keep' => ['required', 'boolean'],
+            'joby_phone' => ['nullable', 'string', 'max:30'],
+            'joby_email' => ['nullable', 'string', 'max:255'],
+        ]);
+        $first = trim((string) ($data['first_name'] ?? ''));
+        $last = trim((string) ($data['last_name'] ?? ''));
+        if ($first === '' && $last === '') {
+            return back()->withErrors(['owner' => 'Give the owner a first or last name.']);
+        }
+
+        $phones = $dropPhones = [];
+        foreach ($data['phones'] as $p) {
+            $n = TracerfyCsv::phone($p['number']);
+            if ($n === null) {
+                return back()->withErrors(['owner' => "{$p['number']} is not a 10-digit phone number."]);
+            }
+            if (! isset($phones[$n])) {
+                $phones[$n] = ['number' => $n, 'type' => strtolower(trim((string) ($p['type'] ?? ''))) ?: 'added'];
+                if (! $p['keep']) {
+                    $dropPhones[] = $n;
+                }
+            }
+        }
+        $emails = $dropEmails = [];
+        foreach ($data['emails'] as $e) {
+            $address = strtolower(trim($e['email']));
+            if (! in_array($address, $emails, true)) {
+                $emails[] = $address;
+                if (! $e['keep']) {
+                    $dropEmails[] = $address;
+                }
+            }
+        }
+        $jobyPhone = TracerfyCsv::phone($data['joby_phone'] ?? null);
+        $jobyEmail = strtolower(trim((string) ($data['joby_email'] ?? ''))) ?: null;
+
+        $owner->forceFill([
+            'first_name' => $first === '' ? null : $first,
+            'last_name' => $last === '' ? null : $last,
+            'phones' => array_values($phones),
+            'emails' => $emails,
+            'dropped' => ['phones' => $dropPhones, 'emails' => $dropEmails],
+            'joby_phone' => $jobyPhone !== null && isset($phones[$jobyPhone]) && ! in_array($jobyPhone, $dropPhones, true) ? $jobyPhone : null,
+            'joby_email' => $jobyEmail !== null && in_array($jobyEmail, $emails, true) && ! in_array($jobyEmail, $dropEmails, true) ? $jobyEmail : null,
+            'edited_at' => now(),
+            'edited_by' => $request->user()->id,
+        ])->save();
+        CheckJobyNames::dispatch($area->tenant_id, [$parcelId]);
+
+        return back()->with('success', "Saved the owner of {$row['address']}.");
+    }
+
+    /**
+     * Save the review: every named home in the area is approved if ticked and
+     * set aside if not. Homes outside this area are never touched.
+     */
+    public function update(Request $request, TracerfyCsv $csv, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $data = $request->validate(['approved' => ['present', 'array'], 'approved.*' => ['string']]);
+
+        $ids = array_column($csv->rows($area), 'piu_parcel_id');
+        $approved = array_values(array_intersect($ids, $data['approved']));
+        $stamp = ['reviewed_at' => now(), 'reviewed_by' => $request->user()->id];
+
+        $yes = HomeOwner::query()->whereIn('parcel_id', $approved)->update(['review_status' => HomeOwner::APPROVED] + $stamp);
+        $no = HomeOwner::query()->whereIn('parcel_id', array_diff($ids, $approved))
+            ->where('review_status', '!=', HomeOwner::REJECTED)->update(['review_status' => HomeOwner::REJECTED] + $stamp);
+
+        return redirect()->route('target-areas.show', $area->id)
+            ->with('success', "Owner names approved for {$yes} homes".($no > 0 ? ", {$no} set aside (they mail as Current Resident)" : '').'.');
+    }
+}
