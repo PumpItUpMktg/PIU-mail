@@ -13,7 +13,11 @@ use App\Models\Parcel;
 use App\Models\PostcardDesign;
 use App\Models\TargetArea;
 use App\Models\TargetAreaParcel;
+use App\Models\Tenant;
+use App\Models\TracerfyTrace;
+use App\Owners\TracerfyClient;
 use App\Owners\TracerfyCsv;
+use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
 use App\TargetAreas\Approval;
 use App\TargetAreas\Lookalike;
@@ -344,19 +348,74 @@ class TargetAreaController extends Controller
         return back()->with('success', "Owner names saved for {$s['saved']} of {$s['rows']} homes".($extra ? ' ('.implode(', ', $extra).')' : '').'.');
     }
 
+    /** Tracerfy's credit balance, for the "Trace owners" confirm box. Reads only. */
+    public function tracerfyBalance(string $id): JsonResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $key = Tenant::query()->find($area->tenant_id)?->tracerfyKey();
+        if ($key === null) {
+            return response()->json(['balance' => null, 'error' => 'No Tracerfy API key is saved for this company.']);
+        }
+        try {
+            return response()->json(['balance' => (new TracerfyClient($key))->balance(), 'error' => null]);
+        } catch (\Throwable $e) {
+            return response()->json(['balance' => null, 'error' => mb_substr($e->getMessage(), 0, 200)]);
+        }
+    }
+
+    /** Office pressed Confirm on "Trace owners": queue the trace (SubmitTracerfyTrace spends the credits). */
+    public function tracerfyTrace(Request $request, TracerfyTraces $traces, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('mail', $area);
+        $data = $request->validate(['homes' => ['required', 'integer', 'min:1']]);
+        try {
+            $trace = $traces->start($area, $request->user(), (int) $data['homes']);
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['trace' => $e->getMessage()]);
+        }
+
+        return back()->with('success', ($trace->practice ? 'Practice trace started' : "Sent {$trace->homes} homes to Tracerfy")
+            .'. Results usually take a few minutes; this page updates when they are in.');
+    }
+
     /** Owner names on file for this area's homes (from Tracerfy), for the Owner names panel. */
     private function owners(TargetArea $area): array
     {
         $rows = app(TracerfyCsv::class)->rows($area);
         $ids = array_column($rows, 'piu_parcel_id');
         $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails']);
+        $plan = app(TracerfyTraces::class)->plan($area);
+        $last = TracerfyTrace::query()->where('target_area_id', $area->id)->latest()->first();
+        $tz = config('piu.timezone');
 
         return [
             'homes' => count($rows),
             'named' => $owners->count(),
             'with_contact' => $owners->filter(fn (HomeOwner $o) => ! empty($o->phones) || ! empty($o->emails))->count(),
-            'traced_at' => $owners->max('traced_at')?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+            'traced_at' => $owners->max('traced_at')?->setTimezone($tz)->format('M j, Y'),
             'code_cities' => count(array_filter($rows, fn ($r) => TracerfyCsv::cityIsCode($r['city']))),
+            'trace' => [
+                'homes' => $plan['homes'],
+                'skipped_named' => $plan['skipped_named'],
+                'code_cities' => $plan['code_cities'],
+                'credits' => $plan['credits'],
+                'trace_type' => $plan['trace_type'],
+                'practice' => $plan['practice'],
+                'has_key' => Tenant::query()->find($area->tenant_id)?->tracerfyKey() !== null,
+                'busy' => TracerfyTrace::query()->whereIn('status', TracerfyTrace::ACTIVE)->exists(),
+                'last' => $last === null ? null : [
+                    'status' => $last->status,
+                    'practice' => $last->practice,
+                    'homes' => $last->homes,
+                    'credits_estimate' => $last->credits_estimate,
+                    'credits_deducted' => $last->credits_deducted,
+                    'result' => $last->result,
+                    'error' => $last->error,
+                    'started_at' => $last->created_at->setTimezone($tz)->format('M j, g:i A'),
+                ],
+            ],
         ];
     }
 

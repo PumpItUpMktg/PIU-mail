@@ -39,6 +39,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/target-areas/{id}/export', [TargetAreaController::class, 'export'])->name('target-areas.export');
     Route::get('/target-areas/{id}/tracerfy', [TargetAreaController::class, 'tracerfyDownload'])->name('target-areas.tracerfy');
     Route::post('/target-areas/{id}/tracerfy', [TargetAreaController::class, 'tracerfyUpload'])->name('target-areas.tracerfy.upload');
+    Route::get('/target-areas/{id}/tracerfy/balance', [TargetAreaController::class, 'tracerfyBalance'])->name('target-areas.tracerfy.balance');
+    Route::post('/target-areas/{id}/tracerfy/trace', [TargetAreaController::class, 'tracerfyTrace'])->name('target-areas.tracerfy.trace');
     Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
         ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');
 

@@ -15,15 +15,16 @@ class Tenant extends Model
     use HasFactory, HasUlids;
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
-        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error'];
+        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key'];
 
-    /** The Joby key is encrypted at rest and never serialized. */
-    protected $hidden = ['joby_api_key'];
+    /** The Joby and Tracerfy keys are encrypted at rest and never serialized. */
+    protected $hidden = ['joby_api_key', 'tracerfy_api_key'];
 
     protected function casts(): array
     {
         return [
             'joby_api_key' => 'encrypted',
+            'tracerfy_api_key' => 'encrypted',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
             'joby_last_sync_at' => 'datetime',
@@ -44,6 +45,18 @@ class Tenant extends Model
         $fallback = (string) config('piu.joby.key');
 
         return $fallback !== '' && $this->slug === config('piu.joby.fallback_tenant') ? $fallback : null;
+    }
+
+    /** This company's Tracerfy key; TRACERFY_API_KEY only for TRACERFY_FALLBACK_TENANT (same rule as Joby). */
+    public function tracerfyKey(): ?string
+    {
+        if (filled($this->tracerfy_api_key)) {
+            return $this->tracerfy_api_key;
+        }
+
+        $fallback = (string) config('piu.tracerfy.key');
+
+        return $fallback !== '' && $this->slug === config('piu.tracerfy.fallback_tenant') ? $fallback : null;
     }
 
     /** @return HasMany<Brand, $this> */

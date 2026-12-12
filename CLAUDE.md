@@ -306,11 +306,26 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
 - **Flow:** Target Area > Owner names > "Download for Tracerfy" (CSV:
   `piu_parcel_id,address,city,state,zip`; included homes minus do-not-mail and
   county-off, plus the seed home so the owner check has a name). Office runs the
-  trace on tracerfy.com (Advanced = 2 credits a lead; PIU-mail never calls the
-  Tracerfy API and never spends credits), then uploads the results file.
+  trace on tracerfy.com (Advanced = 2 credits a lead), then uploads the results
+  file. Or "Trace owners" does it through the API (next bullet).
   `App\Owners\TracerfyCsv::import` matches by `piu_parcel_id` only, accepts
   only that area's homes, keeps names, mailing address, phones (10 digits,
   deduped) and emails; a row with no name keeps what we had.
+- **Trace owners (Tracerfy API, owner decision 2026-12-12):** `App\Owners\TracerfyTraces`.
+  The panel shows homes to send (the download's homes minus homes with an owner
+  name younger than 365 days), est. credits and the Tracerfy balance; Office
+  presses Confirm with that count, else nothing happens. `SubmitTracerfyTrace`
+  POSTs `/v1/api/trace/` (SPENDS CREDITS; `trace_type` `TRACERFY_TRACE_TYPE`,
+  default advanced; never retried), `PollTracerfyTrace` reads `/v1/api/queues/`
+  every `TRACERFY_POLL_SECONDS` (60) up to `TRACERFY_MAX_WAIT_HOURS` (6), then
+  downloads the results CSV (no key sent to the CDN link), puts back
+  `piu_parcel_id` by street + ZIP if Tracerfy dropped it, and imports like an
+  upload. One active trace per company (`tracerfy_traces`). Key: per company in
+  admin > Tenants (encrypted); `TRACERFY_API_KEY` only for
+  `TRACERFY_FALLBACK_TENANT`. `TRACERFY_BASE_URL=https://mock.tracerfy.com` is
+  practice mode: fake data, no credits, results counted but never saved.
+  MUNI-coded towns are sent with their ZIP and a warning. Tracerfy's docs don't
+  say misses are free; `credits_deducted` is recorded per run.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).

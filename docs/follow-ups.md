@@ -56,7 +56,12 @@ rules in admin → Tenants → Joby when other brands start using PIU-mail.
   lead_mailer_tech, lead_mailer_customer, lead_mailer_date, lead_mailer_product
   (override with JOBY_FIELD_*). The client_ fields made earlier are not used.
 - Optional: add "Neighbor mailer" as an ad source in Joby.
-- Later: call the Tracerfy API from PIU-mail (one click instead of download and
-  upload). Not built: it spends credits, so it needs the owner's go-ahead.
-- Unknown: whether Tracerfy bills a batch row that finds nobody.
+- Tracerfy API ("Trace owners", 2026-12-12): save the Tracerfy key in admin >
+  Tenants (or TRACERFY_API_KEY). Optional first run in practice mode
+  (TRACERFY_BASE_URL=https://mock.tracerfy.com), then unset it.
+- Tracerfy API: the docs don't say whether the results file keeps our
+  piu_parcel_id column; PIU-mail matches by street + ZIP when it doesn't.
+  Check "not matched" on the first real run.
+- Unknown: whether Tracerfy bills a batch row that finds nobody. Compare
+  credits_deducted with the homes sent after the first real API run.
 
