@@ -28,10 +28,14 @@ relevant; remove an item when done.
 
 ## Locked product decisions
 
-- **Mail addressing:** "Current Resident" + street address. **No names are
-  ever imported, stored, or printed.** One owner-approved exception
-  (2026-12-01): the assigned **field tech's first name** from Joby (our own
-  staff, never a customer), shown on Joby jobs. Never a last name.
+- **Mail addressing:** "Current Resident" + street address, or "Jane Smith or
+  Current Resident" when we hold a fresh owner name (see Owner names below).
+  **Owner decision 2026-12-12 replaced the old "no names ever" rule:** owner
+  names, phones and emails traced in Tracerfy are kept in `home_owners` (never
+  on `parcels`) and pushed into Joby, where the team works them. Names still
+  never come from the parcel data (NJ removed them under Daniel's Law). Joby
+  client names are never stored: they are compared in memory for the owner
+  check only. The field tech's first name exception (2026-12-01) stands.
 - **Scope:** New Jersey (NJOGIS statewide *Parcels and MOD-IV Composite*) +
   eastern Pennsylvania (free county data, nine counties; see below).
 - **Tenancy: tenant = company, brands underneath.** `tenants` (the company) →
@@ -297,6 +301,45 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   `piu:check-lob` / `piu:status` show the webhook URL and the last event.
 - Not built: cancelling a postcard inside Lob's own cancellation window.
 
+## Owner names (Tracerfy) and neighbor leads in Joby (2026-12-12)
+
+- **Flow:** Target Area > Owner names > "Download for Tracerfy" (CSV:
+  `piu_parcel_id,address,city,state,zip`; included homes minus do-not-mail and
+  county-off, plus the seed home so the owner check has a name). Office runs the
+  trace on tracerfy.com (Advanced = 2 credits a lead; PIU-mail never calls the
+  Tracerfy API and never spends credits), then uploads the results file.
+  `App\Owners\TracerfyCsv::import` matches by `piu_parcel_id` only, accepts
+  only that area's homes, keeps names, mailing address, phones (10 digits,
+  deduped) and emails; a row with no name keeps what we had.
+- **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
+  come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
+  in the file (follow-up to fix in PIU-mail).
+- **Postcards:** `HomeOwner::addresseeFor`: "First Last or Current Resident"
+  only when the owner's mailing address is the home (house no. + ZIP5 + street
+  start; Tracerfy writes postal forms), the trace is under
+  `PIU_OWNER_NAME_MAX_AGE_DAYS` (365) old, and the line fits Lob's 40
+  characters; else "Current Resident". `mailing_recipients.addressee` keeps the
+  line used.
+- **Owner check:** `App\Owners\NameCheck`, set by `JobySync` and by
+  `CheckJobyNames` after an upload; a badge on Joby jobs. A flag, never a block.
+- **Add to Joby** (mailing page, Office, once per mailing, never test mode):
+  `PushNeighborsToJoby` > `NeighborPush` adds each mailed home with an owner
+  name and a phone or email as a Joby LEAD (source `JOBY_NEIGHBOR_SOURCE`,
+  "Neighbor mailer"), then sets five Joby CLIENT custom fields on the lead's
+  client (`PATCH /clients/{id}`), keys in `piu.joby.neighbors.client_fields`:
+  mailing name, technician, original customer ("Name, street, Job 1234"),
+  mail date, product (original job type). Same text in the lead's internal
+  note. Skips homes already added, homes that are Joby customers (by address:
+  parcel or street+ZIP key, never by name), no name, no contact. A 401/403 on
+  leads stops the run; a refusal on clients stops only the field updates.
+  Writes never retry on 5xx. Needs a key with `leads:create` and client update.
+- Leads we add come back through the sync as `joby_jobs.neighbor_lead = true`
+  and count as "neighbor follow-ups", not postcard responses.
+- **Daniel's Law** (`SuppressionReason::DanielsLaw`, N.J.S.A. 56:8-166.1): a
+  covered person's notice suppresses the home for every brand forever, deletes
+  its `home_owners` row, and later uploads skip it. The business must stop
+  disclosing within 10 business days of a notice.
+
 ## Joby connector + attribution (relay 05)
 
 Owner decisions 2026-12-01: inbox with one-click Target Areas (not automatic
@@ -310,7 +353,9 @@ data migration + TenantSeeder; per-service-type rules optional).
   (newest first, `next_cursor` → `cursor`); `GET /lead_statuses` ("Done" =
   finished); `GET /invoices?lead_id=` (`total_price`, `remaining_balance`).
 - **PRIVACY (hard):** Joby leads carry first/last name, phone, email, notes and
-  custom fields. `App\Joby\JobyClient::safeLead` keeps only `LEAD_FIELDS`
+  custom fields. Nothing from them is stored except as below; the client's
+  name is read in memory to set `joby_jobs.name_check` (owner, same last name,
+  not the owner, no owner on file) and dropped. `App\Joby\JobyClient::safeLead` keeps only `LEAD_FIELDS`
   (id, number, status, job type, ad/job source, address, unit, city, state,
   ZIP, dates) plus `tech_first_name` (first word of
   `primary_field_worker_name`, owner-approved exception 2026-12-01); nothing

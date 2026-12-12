@@ -6,6 +6,7 @@ use App\Enums\MailingStatus;
 use App\Lob\LobClient;
 use App\Lob\LobException;
 use App\Models\County;
+use App\Models\HomeOwner;
 use App\Models\Mailing;
 use App\Models\MailingRecipient;
 use App\Models\Parcel;
@@ -15,8 +16,9 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One home: check the address with Lob, then create the "Current Resident"
- * postcard. Carries only the recipient row id. Idempotent: a recipient that
+ * One home: check the address with Lob, then create the postcard, addressed
+ * "Jane Smith or Current Resident" when the company has a fresh owner name for
+ * a home the owner lives in (HomeOwner::addresseeFor), else "Current Resident". Carries only the recipient row id. Idempotent: a recipient that
  * is no longer pending is skipped, and Lob gets an Idempotency-Key per
  * recipient, so a retry never mails a home twice.
  */
@@ -60,7 +62,10 @@ class SendPostcard implements ShouldQueue
         }
 
         try {
-            $to = $this->addressee($lob, $r, $parcel, $mailing->test_mode);
+            $owner = HomeOwner::withoutGlobalScopes()->where('tenant_id', $r->tenant_id)->where('parcel_id', $parcel->id)->first();
+            $name = HomeOwner::addresseeFor($owner, $parcel);
+            $r->update(['addressee' => $name]);
+            $to = $this->addressee($lob, $r, $parcel, $mailing->test_mode, $name);
             if ($to === null) {
                 return; // undeliverable, already recorded
             }
@@ -95,14 +100,14 @@ class SendPostcard implements ShouldQueue
     }
 
     /**
-     * "Current Resident" + the street address, checked with Lob first. Live:
+     * The name line + the street address, checked with Lob first. Live:
      * Lob's standardized address and postal city; undeliverable homes are not
      * mailed. Test mode: Lob's answers are simulated, so they are recorded but
      * never stop a postcard, and our own address is used.
      *
      * @return array<string, string>|null
      */
-    private function addressee(LobClient $lob, MailingRecipient $r, Parcel $parcel, bool $testMode): ?array
+    private function addressee(LobClient $lob, MailingRecipient $r, Parcel $parcel, bool $testMode, string $name = 'Current Resident'): ?array
     {
         $street = strtoupper(trim((string) $parcel->site_address));
         try {
@@ -126,7 +131,7 @@ class SendPostcard implements ShouldQueue
             $r->update(['postal_city' => $check['city'], 'zip_plus4' => $check['zip_plus4'] ?: null]);
 
             return array_filter([
-                'name' => 'Current Resident',
+                'name' => $name,
                 'address_line1' => $check['primary_line'],
                 'address_line2' => $check['secondary_line'] ?: null,
                 'address_city' => $check['city'],
@@ -136,7 +141,7 @@ class SendPostcard implements ShouldQueue
         }
 
         return [
-            'name' => 'Current Resident',
+            'name' => $name,
             'address_line1' => $street,
             'address_city' => self::townName((string) $parcel->municipality),
             'address_state' => $parcel->state ?: 'NJ',

@@ -30,7 +30,7 @@ class JobyController extends Controller
             ->map(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
                 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name, 'done_at' => $j->done_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
-                'matched' => $j->parcel_id !== null,
+                'matched' => $j->parcel_id !== null, 'name_check' => $j->name_check,
             ]);
 
         $postcards = JobyJob::query()->visibleTo($request->user())->with('mailing:id,name,estimated_cost')
@@ -40,7 +40,7 @@ class JobyController extends Controller
                 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'status' => $j->status,
                 'created_at' => $j->joby_created_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
                 'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
-                'how' => $j->attribution === 'address' ? 'Mailed this home' : 'Ad source says postcard',
+                'how' => $j->neighbor_lead ? 'Neighbor follow-up you added' : ($j->attribution === 'address' ? 'Mailed this home' : 'Ad source says postcard'),
                 'invoiced' => $j->invoiced, 'revenue' => $j->revenue,
             ]);
 
@@ -78,7 +78,7 @@ class JobyController extends Controller
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
                 'status' => $j->status, 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name,
                 'updated' => $j->joby_updated_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
-                'in_area' => ServiceArea::covers($j->state), 'matched' => $j->parcel_id !== null,
+                'in_area' => ServiceArea::covers($j->state), 'matched' => $j->parcel_id !== null, 'name_check' => $j->name_check,
                 'target_area_id' => $j->target_area_id, 'hidden' => $j->dismissed_at !== null,
                 'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
                 'can_target' => $j->status === config('piu.joby.done_status') && ServiceArea::covers($j->state) && $j->target_area_id === null,

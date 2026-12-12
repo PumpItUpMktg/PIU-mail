@@ -3,7 +3,7 @@ import { useShowBrands } from '../../lib/brands';
 import { useState, type FormEvent } from 'react';
 import Layout from '../../components/Layout';
 
-type InboxRow = { id: string; number: string; address: string; job_type: string | null; tech: string | null; brand: string | null; done_at: string | null; matched: boolean };
+type InboxRow = { id: string; number: string; address: string; job_type: string | null; tech: string | null; brand: string | null; done_at: string | null; matched: boolean; name_check: string | null };
 type PostcardRow = {
     id: string;
     number: string;
@@ -28,6 +28,7 @@ type AllRow = {
     updated: string | null;
     in_area: boolean;
     matched: boolean;
+    name_check: string | null;
     target_area_id: string | null;
     hidden: boolean;
     mailing: { id: string; name: string } | null;
@@ -111,6 +112,7 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         <td className="px-3 py-2">
                                             {j.address}
                                             {!j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data: pick it on the map</div>}
+                                            <NameBadge check={j.name_check} />
                                         </td>
                                         <td className="hidden px-3 py-2 md:table-cell">
                                             {j.job_type}
@@ -250,6 +252,7 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                     {j.address}
                                     {!j.in_area && <div className="text-xs text-slate-500">Outside our area</div>}
                                     {j.in_area && !j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data</div>}
+                                    <NameBadge check={j.name_check} />
                                 </td>
                                 <td className="hidden px-3 py-2 md:table-cell">
                                     {j.job_type}
@@ -304,4 +307,17 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
             )}
         </section>
     );
+}
+
+/** Does the Joby client's name match the home's owner (from Tracerfy)? A flag to look at, not a block. */
+const NAME_BADGE: Record<string, { label: string; cls: string }> = {
+    match: { label: 'Owner', cls: 'bg-green-100 text-green-800' },
+    last_name: { label: 'Same last name as owner', cls: 'bg-sky-100 text-sky-800' },
+    different: { label: 'Not the owner: maybe a tenant or the wrong home', cls: 'bg-amber-100 text-amber-900' },
+};
+
+function NameBadge({ check }: { check: string | null }) {
+    const b = check ? NAME_BADGE[check] : undefined;
+    if (!b) return null;
+    return <div className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-xs ${b.cls}`}>{b.label}</div>;
 }

@@ -37,6 +37,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/target-areas/{id}', [TargetAreaController::class, 'destroy'])->name('target-areas.destroy');
     Route::post('/target-areas/{id}/homes', [TargetAreaController::class, 'home'])->name('target-areas.home');
     Route::get('/target-areas/{id}/export', [TargetAreaController::class, 'export'])->name('target-areas.export');
+    Route::get('/target-areas/{id}/tracerfy', [TargetAreaController::class, 'tracerfyDownload'])->name('target-areas.tracerfy');
+    Route::post('/target-areas/{id}/tracerfy', [TargetAreaController::class, 'tracerfyUpload'])->name('target-areas.tracerfy.upload');
     Route::post('/target-areas/{id}/{action}', [TargetAreaController::class, 'transition'])
         ->whereIn('action', ['submit', 'approve', 'send-back', 'archive'])->name('target-areas.transition');
 
@@ -44,6 +46,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/target-areas/{id}/mailings', [MailingController::class, 'store'])->name('mailings.store');
     Route::get('/mailings/{id}', [MailingController::class, 'show'])->name('mailings.show');
     Route::post('/mailings/{id}/cancel', [MailingController::class, 'cancel'])->name('mailings.cancel');
+    Route::post('/mailings/{id}/joby', [MailingController::class, 'pushToJoby'])->name('mailings.joby');
 
     Route::get('/designs', [PostcardDesignController::class, 'index'])->name('designs.index');
     Route::get('/designs/preview', [PostcardDesignController::class, 'preview'])->name('designs.preview');

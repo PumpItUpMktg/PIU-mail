@@ -10,7 +10,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 
-/** A Joby job (lead) as PIU-mail sees it: address, status, dates, money. Never a name, phone or email. */
+/**
+ * A Joby job (lead) as PIU-mail sees it: address, status, dates, money, and the
+ * owner-name check result. Never the client's name, phone or email.
+ */
 class JobyJob extends Model
 {
     use BelongsToTenant, HasUlids;
@@ -23,6 +26,7 @@ class JobyJob extends Model
             'lead_at' => 'datetime', 'joby_created_at' => 'datetime', 'joby_updated_at' => 'datetime',
             'status_changed_at' => 'datetime', 'done_at' => 'datetime', 'dismissed_at' => 'datetime',
             'attributed_at' => 'datetime', 'revenue' => 'float', 'invoiced' => 'float', 'field_workers' => 'array',
+            'name_checked_at' => 'datetime', 'neighbor_lead' => 'boolean',
         ];
     }
 

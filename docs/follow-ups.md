@@ -46,3 +46,17 @@ owner decides; switch a county on in /admin > Counties. Still to do:
 
 All Joby service types go to Sump Pump Gurus for now. Add service type → brand
 rules in admin → Tenants → Joby when other brands start using PIU-mail.
+
+## Owner names and neighbor leads (2026-12-12)
+
+- Chester PA town names: the parcel data has codes ("MUNI 61"). Map them to
+  real town names so Tracerfy files and postcards use the town, not the code.
+- Joby: make a new key that can create leads and update clients, and save it in
+  admin > Tenants > Joby. Client fields already made by the owner:
+  client_neighbor_mailer, client_mailer_tech, client_mailer_customer,
+  client_mailer_date, client_mailer_product (override with JOBY_FIELD_*).
+- Optional: add "Neighbor mailer" as an ad source in Joby.
+- Later: call the Tracerfy API from PIU-mail (one click instead of download and
+  upload). Not built: it spends credits, so it needs the owner's go-ahead.
+- Unknown: whether Tracerfy bills a batch row that finds nobody.
+
