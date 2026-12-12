@@ -30,6 +30,7 @@ class TargetArea extends Model
             'status' => TargetAreaStatus::class,
             'seed_type' => SeedType::class,
             'criteria' => 'array',
+            'auto_steps' => 'array',
             'seq' => 'integer',
             'frequency_cap_days' => 'integer',
             'approved_at' => 'datetime',

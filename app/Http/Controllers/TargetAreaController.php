@@ -174,6 +174,7 @@ class TargetAreaController extends Controller
                 'id' => $area->id, 'name' => $area->name, 'subdivision' => $area->subdivision, 'status' => $area->status->value,
                 'brand' => $area->brand?->name, 'creator' => $area->creator?->name, 'seed_address' => $area->seed_address,
                 'seed_parcel_id' => $area->seed_parcel_id, 'criteria' => $area->criteria, 'notes' => $area->notes,
+                'auto' => $area->auto_steps === null ? null : self::autoSummary((array) $area->auto_steps),
                 'frequency_cap_days' => $area->frequencyCapDays(), 'created_at' => $area->created_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
                 'lat' => (float) $seed->lat, 'lng' => (float) $seed->lng,
                 'approver' => $area->approver?->name, 'approved_at' => $area->approved_at?->setTimezone(config('piu.timezone'))->format('M j, Y g:i A'),
@@ -196,6 +197,7 @@ class TargetAreaController extends Controller
                 'sendBack' => $user->can('sendBack', $area),
                 'archive' => $user->can('archive', $area),
                 'mail' => $user->can('mail', $area),
+                'owners' => $user->can('owners', $area),
             ],
             'mailings' => MailingController::forArea($area),
             'owners' => $this->owners($area),
@@ -314,7 +316,7 @@ class TargetAreaController extends Controller
     public function tracerfyDownload(TracerfyCsv $tracerfy, string $id): StreamedResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $rows = $tracerfy->rows($area);
 
         return response()->streamDownload(function () use ($rows) {
@@ -331,7 +333,7 @@ class TargetAreaController extends Controller
     public function tracerfyUpload(Request $request, TracerfyCsv $tracerfy, string $id): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $request->validate(['file' => ['required', 'file', 'max:5120']]);
         try {
             $s = $tracerfy->import($area, (string) file_get_contents($request->file('file')->getRealPath()));
@@ -353,7 +355,7 @@ class TargetAreaController extends Controller
     public function tracerfyBalance(string $id): JsonResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $key = Tenant::query()->find($area->tenant_id)?->tracerfyKey();
         if ($key === null) {
             return response()->json(['balance' => null, 'error' => 'No Tracerfy API key is saved for this company.']);
@@ -369,7 +371,7 @@ class TargetAreaController extends Controller
     public function tracerfyTrace(Request $request, TracerfyTraces $traces, string $id): RedirectResponse
     {
         $area = TargetArea::findOrFail($id);
-        Gate::authorize('mail', $area);
+        Gate::authorize('owners', $area);
         $data = $request->validate(['homes' => ['required', 'integer', 'min:1']]);
         try {
             $trace = $traces->start($area, $request->user(), (int) $data['homes']);
@@ -454,5 +456,32 @@ class TargetAreaController extends Controller
     private function criteriaInput(array $data): array
     {
         return array_intersect_key($data, $this->criteriaRules());
+    }
+
+    /**
+     * What an automatic area's setup did, in plain lines for the area page.
+     *
+     * @param  array<string, mixed>  $steps
+     * @return array{job: mixed, paid: float, homes: int, trace: string, emails: string}
+     */
+    private static function autoSummary(array $steps): array
+    {
+        $line = function (?array $s, string $running, string $done): string {
+            return match ($s['state'] ?? null) {
+                null => 'Waiting to start.',
+                'started' => $running,
+                'done' => $done,
+                'failed' => 'Did not finish: '.($s['note'] ?? 'unknown error').' Run it by hand.',
+                default => 'Not run: '.($s['note'] ?? '').' Run it by hand.',
+            };
+        };
+
+        return [
+            'job' => $steps['job'] ?? null,
+            'paid' => (float) ($steps['paid'] ?? 0),
+            'homes' => (int) ($steps['homes'] ?? 0),
+            'trace' => $line($steps['trace'] ?? null, 'Tracing '.($steps['trace']['homes'] ?? '').' homes with Tracerfy…', 'Done.'),
+            'emails' => $line($steps['emails'] ?? null, 'Checking '.($steps['emails']['count'] ?? '').' emails with ZeroBounce (results on Review owner names).', 'Done.'),
+        ];
     }
 }

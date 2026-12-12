@@ -2,6 +2,7 @@
 
 namespace App\Joby;
 
+use App\Jobs\CreateAutoTargetArea;
 use App\Models\Brand;
 use App\Models\HomeOwner;
 use App\Models\JobyJob;
@@ -27,7 +28,9 @@ use Throwable;
  *  - attributes NEW leads to a postcard: the address matches a home the company
  *    mailed (any brand) within attribution_days before the lead was created,
  *    or the lead's ad/job source says "postcard";
- *  - keeps the invoiced / paid money of attributed jobs up to date.
+ *  - keeps the invoiced / paid money of attributed jobs up to date;
+ *  - checks the money of newly finished jobs and queues an automatic Target
+ *    Area for each one paid over piu.auto_areas.min_paid (CreateAutoTargetArea).
  *
  * The first run looks back attribution_days; later runs start from the newest
  * Joby updated_at seen (minus 10 minutes of overlap; upserts make that safe).
@@ -41,7 +44,7 @@ final class JobySync
 
     public function __construct(private readonly SeedResolver $resolver) {}
 
-    /** @return array{seen: int, new: int, done: int, attributed: int} */
+    /** @return array{seen: int, new: int, done: int, attributed: int, auto_areas?: int} */
     public function sync(Tenant $tenant, ?JobyClient $client = null, bool $full = false): array
     {
         $key = $tenant->jobyKey();
@@ -78,6 +81,8 @@ final class JobySync
             JobyJob::withoutGlobalScopes()->where('tenant_id', $tenant->id)->whereNotNull('attribution')
                 ->where('updated_at', '<', now()->subDay())->orderBy('updated_at')->limit(self::REVENUE_REFRESH_LIMIT)
                 ->get()->each(fn (JobyJob $j) => $this->refreshMoney($j, $client));
+
+            $stats['auto_areas'] = $this->queueAutoAreas($tenant, $client);
 
             $tenant->forceFill(['joby_synced_until' => $highWater ?? now(), 'joby_last_sync_at' => now(), 'joby_last_error' => null])->save();
         } catch (Throwable $e) {
@@ -216,7 +221,40 @@ final class JobySync
     private function refreshMoney(JobyJob $job, JobyClient $client): void
     {
         $money = $client->invoiceTotals($job->joby_lead_id);
-        $job->forceFill(['invoiced' => $money['invoiced'], 'revenue' => $money['paid'], 'updated_at' => now()])->save();
+        $job->forceFill(['invoiced' => $money['invoiced'], 'revenue' => $money['paid'], 'money_checked_at' => now(), 'updated_at' => now()])->save();
+    }
+
+    /**
+     * Finished jobs (after the company's auto_areas_since, in our service
+     * area, matched to a home, no Target Area yet, not hidden) get their money
+     * checked, at most per_run a sync and again every recheck_hours for
+     * check_days. One paid over min_paid is queued for an automatic Target Area.
+     */
+    private function queueAutoAreas(Tenant $tenant, JobyClient $client): int
+    {
+        if ($tenant->auto_areas_since === null) {
+            return 0;
+        }
+        $cfg = (array) config('piu.auto_areas');
+        $since = CarbonImmutable::parse($tenant->auto_areas_since)->max(now()->subDays((int) $cfg['check_days']));
+        $jobs = JobyJob::withoutGlobalScopes()->where('tenant_id', $tenant->id)
+            ->where('status', config('piu.joby.done_status'))->whereIn('state', ServiceArea::states())
+            ->whereNotNull('parcel_id')->whereNull('target_area_id')->whereNull('dismissed_at')->whereNull('auto_area_queued_at')
+            ->where('done_at', '>=', $since)
+            ->where(fn ($q) => $q->whereNull('money_checked_at')->orWhere('money_checked_at', '<', now()->subHours((int) $cfg['recheck_hours'])))
+            ->orderByRaw('money_checked_at asc nulls first')->limit((int) $cfg['per_run'])->get();
+
+        $queued = 0;
+        foreach ($jobs as $job) {
+            $this->refreshMoney($job, $client);
+            if ((float) $job->revenue > (float) $cfg['min_paid']) {
+                $job->forceFill(['auto_area_queued_at' => now()])->save();
+                CreateAutoTargetArea::dispatch($job->id);
+                $queued++;
+            }
+        }
+
+        return $queued;
     }
 
     /** "NJ", "N.J.", "New Jersey", "PA", "Penn", "Pennsylvania" (Joby's state field is free text). */

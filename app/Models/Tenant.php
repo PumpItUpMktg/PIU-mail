@@ -20,10 +20,19 @@ class Tenant extends Model
     /** The Joby, Tracerfy and ZeroBounce keys are encrypted at rest and never serialized. */
     protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key'];
 
+    /** A new company gets automatic Target Areas for jobs finished from now on (same rule as the migration). */
+    protected static function booted(): void
+    {
+        static::creating(function (Tenant $tenant): void {
+            $tenant->auto_areas_since ??= now();
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'joby_api_key' => 'encrypted',
+            'auto_areas_since' => 'datetime',
             'tracerfy_api_key' => 'encrypted',
             'zerobounce_api_key' => 'encrypted',
             'joby_brand_map' => 'array',

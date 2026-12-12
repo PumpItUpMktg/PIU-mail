@@ -26,7 +26,7 @@ class JobyJob extends Model
             'lead_at' => 'datetime', 'joby_created_at' => 'datetime', 'joby_updated_at' => 'datetime',
             'status_changed_at' => 'datetime', 'done_at' => 'datetime', 'dismissed_at' => 'datetime',
             'attributed_at' => 'datetime', 'revenue' => 'float', 'invoiced' => 'float', 'field_workers' => 'array',
-            'name_checked_at' => 'datetime', 'neighbor_lead' => 'boolean',
+            'name_checked_at' => 'datetime', 'neighbor_lead' => 'boolean', 'money_checked_at' => 'datetime', 'auto_area_queued_at' => 'datetime',
         ];
     }
 
