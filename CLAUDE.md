@@ -345,6 +345,15 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   `joby_email`. `HomeOwner::jobyPhone()` = chosen, else first kept mobile, else
   Tracerfy's primary, else first kept; `jobyEmail()` = chosen, else first kept.
   Joby gets one of each; the other kept ones go in the lead's `notes_internal`.
+- **Second owner + second phone (2026-12-12, owner picks):** Tracerfy returns one
+  name per home, so a spouse is typed on Edit (`second_first_name`,
+  `second_last_name`; blank last = same last name). `displayName()`: "John &
+  Jane Smith" / "John Smith & Jane Doe". Postcard uses it when "... or Current
+  Resident" fits 40 chars, else the first owner alone. Joby lead name =
+  `nameParts()` ("John & Jane" + "Smith"; "John Smith & Jane" + "Doe").
+  Joby lead takes `phone`, `second_phone` and one `email` (no contacts
+  endpoint): `jobyPhone2()` = chosen `joby_phone_2` (kept, not the first), else
+  next kept mobile, else next kept. `NameCheck` counts either owner.
   A re-trace of an edited home (`edited_at`) keeps the name and choices and
   only adds new numbers/emails, not chosen.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns

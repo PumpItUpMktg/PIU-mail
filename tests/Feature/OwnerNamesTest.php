@@ -668,13 +668,14 @@ test('owner edit: fix the name, keep or drop phones and emails, choose the ones 
         ->and($o->jobyPhone())->toBe('9735550404')->and($o->jobyEmail())->toBe('jane@example.com')
         ->and($o->review_status)->toBe(HomeOwner::PENDING);
 
-    // Joby gets the chosen phone and email; the other kept ones go in the note.
+    // Joby gets the chosen phone and email, the next kept mobile as its second phone; the other kept ones go in the note.
     $o->forceFill(['review_status' => HomeOwner::APPROVED])->save();
     neighborJobyFake();
     expect(app(NeighborPush::class)->run(sentMailing([$this->a])))->toMatchArray(['added' => 1]);
     Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/leads')
         && $r['first_name'] === 'Janet' && $r['last_name'] === 'Doe-Smith' && $r['phone'] === '9735550404' && $r['email'] === 'jane@example.com'
-        && str_contains($r['notes_internal'], 'Other phones: 9735550101, 9735550303, 9735550505.')
+        && $r['second_phone'] === '9735550303'
+        && str_contains($r['notes_internal'], 'Other phones: 9735550101, 9735550505.')
         && str_contains($r['notes_internal'], 'Other emails: new@example.com.')
         && ! str_contains($r['notes_internal'], '9735550202') && ! str_contains($r['notes_internal'], 'old@example.com'));
 
@@ -687,4 +688,64 @@ test('owner edit: fix the name, keep or drop phones and emails, choose the ones 
     $this->actingAs($this->office)->patch("/target-areas/{$this->area->id}/owners/{$this->stranger->id}", ['first_name' => 'X', 'phones' => [], 'emails' => []])->assertNotFound();
     $this->actingAs($this->tech)->patch($url, ['first_name' => 'X', 'phones' => [], 'emails' => []])->assertForbidden();
     expect($owner()->fullName())->toBe('Janet Doe-Smith');
+});
+
+test('second owner: typed on Edit, both go on the postcard when they fit and into Joby as one name, with the chosen second phone', function () {
+    Queue::fake();
+    $this->a->refresh();
+    ownerOf($this->a, ['first_name' => 'JOHN', 'last_name' => 'SMITH', 'phones' => [
+        ['number' => '9735550101', 'type' => 'landline'], ['number' => '9735550202', 'type' => 'mobile'], ['number' => '9735550303', 'type' => 'mobile'],
+    ], 'emails' => ['john@example.com']]);
+    $owner = fn () => HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
+    $url = "/target-areas/{$this->area->id}/owners/{$this->a->id}";
+    $phones = [['number' => '9735550101', 'type' => 'landline', 'keep' => true], ['number' => '9735550202', 'type' => 'mobile', 'keep' => true],
+        ['number' => '9735550303', 'type' => 'mobile', 'keep' => true]];
+    $save = fn (array $over) => $this->actingAs($this->office)->patch($url, $over + ['first_name' => 'JOHN', 'last_name' => 'SMITH', 'phones' => $phones,
+        'emails' => [['email' => 'john@example.com', 'keep' => true]], 'joby_phone' => '9735550202', 'joby_email' => 'john@example.com']);
+
+    // Same last name: "John & Jane Smith".
+    $save(['second_first_name' => 'jane', 'second_last_name' => '', 'joby_phone_2' => '9735550101'])->assertSessionHas('success');
+    $o = $owner();
+    expect($o->displayName())->toBe('John & Jane Smith')->and($o->nameParts())->toBe(['John & Jane', 'Smith'])
+        ->and($o->jobyPhone2())->toBe('9735550101')
+        ->and(HomeOwner::addresseeFor($o, $this->a))->toBe('John & Jane Smith or Current Resident');
+    $home = collect($this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props']['homes'])
+        ->firstWhere('parcel_id', $this->a->id);
+    expect($home['name'])->toBe('John & Jane Smith')->and($home['detail']['second_first_name'])->toBe('jane')
+        ->and($home['detail']['joby_phone_2'])->toBe('9735550101');
+
+    // Joby gets both names as on the postcard, and the two chosen phones.
+    neighborJobyFake();
+    expect(app(NeighborPush::class)->run(sentMailing([$this->a])))->toMatchArray(['added' => 1]);
+    Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/leads')
+        && $r['first_name'] === 'John & Jane' && $r['last_name'] === 'Smith' && $r['phone'] === '9735550202' && $r['second_phone'] === '9735550101'
+        && str_contains($r['notes_internal'], 'Other phones: 9735550303.'));
+
+    // Different last names: "John Smith & Jane Doe"; Joby's last name is the second owner's.
+    $save(['second_first_name' => 'Jane', 'second_last_name' => 'Doe'])->assertSessionHas('success');
+    $o = $owner();
+    expect($o->displayName())->toBe('John Smith & Jane Doe')->and($o->nameParts())->toBe(['John Smith & Jane', 'Doe'])
+        // 41 characters with "or Current Resident": the first owner alone.
+        ->and(HomeOwner::addresseeFor($o, $this->a))->toBe('John Smith or Current Resident')
+        // No second phone chosen: the next kept mobile.
+        ->and($o->jobyPhone2())->toBe('9735550303');
+    $o->forceFill(['second_last_name' => 'Do'])->save();
+    expect(HomeOwner::addresseeFor($owner(), $this->a))->toBe('John Smith & Jane Do or Current Resident');
+
+    // The second phone can't be the first one; a second last name needs a first name.
+    $save(['second_first_name' => 'Jane', 'joby_phone_2' => '9735550202'])->assertSessionHas('success');
+    expect($owner()->joby_phone_2)->toBeNull()->and($owner()->jobyPhone2())->toBe('9735550303');
+    $save(['second_first_name' => '', 'second_last_name' => 'Doe'])
+        ->assertSessionHasErrors(['owner' => 'Give the second owner a first name, or leave both boxes empty.']);
+
+    // A re-trace keeps the second owner.
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy", ['file' => tracerfyResult([
+        [$this->a->id, '14 N MAIN ST', 'PARSIPPANY', 'NJ', '07054', 'JOHN', 'SMITH', '14 N Main St', 'Parsippany', 'NJ', '07054', '9735550202', 'Mobile', 'john@example.com', '', '', ''],
+    ])])->assertSessionHas('success');
+    expect($owner()->displayName())->toBe('John & Jane Smith');
+
+    // Name check: a Joby client named for the second owner is the owner.
+    expect(NameCheck::compare('Jane', 'Smith', $owner()))->toBe(NameCheck::MATCH)
+        ->and(NameCheck::compare('Bob', 'Smith', $owner()))->toBe(NameCheck::LAST_NAME)
+        ->and(NameCheck::compare('Bob', 'Jones', $owner()))->toBe(NameCheck::DIFFERENT);
 });

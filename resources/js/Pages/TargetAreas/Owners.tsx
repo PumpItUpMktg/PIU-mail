@@ -19,9 +19,12 @@ type Row = {
 type Detail = {
     first_name: string;
     last_name: string;
+    second_first_name: string;
+    second_last_name: string;
     phones: { number: string; type: string; keep: boolean }[];
     emails: { email: string; keep: boolean }[];
     joby_phone: string | null;
+    joby_phone_2: string | null;
     joby_email: string | null;
     edited_at: string | null;
 };
@@ -191,6 +194,22 @@ export default function Owners({ area, homes, canReview }: Props) {
     );
 }
 
+/** Preview of the postcard's name line, as HomeOwner::addresseeFor builds it (40 characters). */
+function addressee(first: string, last: string, first2: string, last2: string): string {
+    const t = (v: string) => v.trim();
+    const one = [t(first), t(last)].filter(Boolean).join(' ');
+    let both = one;
+    if (t(first2)) {
+        const same = !t(last2) || t(last2).toLowerCase() === t(last).toLowerCase();
+        both = same && t(first) ? `${t(first)} & ${t(first2)} ${t(last)}`.trim() : `${one} & ${t(first2)} ${same ? t(last) : t(last2)}`.trim();
+    }
+    for (const name of [both, one]) {
+        const line = `${name} or Current Resident`;
+        if (name && line.length <= 40) return line;
+    }
+    return 'Current Resident';
+}
+
 /**
  * Correct one owner: the name, which phones and emails to keep (or add), and
  * which phone and email go to Joby (Joby takes one of each; the other kept ones
@@ -200,9 +219,12 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
     const [first, setFirst] = useState(detail.first_name);
     const [last, setLast] = useState(detail.last_name);
+    const [first2, setFirst2] = useState(detail.second_first_name);
+    const [last2, setLast2] = useState(detail.second_last_name);
     const [phones, setPhones] = useState(detail.phones);
     const [emails, setEmails] = useState(detail.emails);
     const [jobyPhone, setJobyPhone] = useState(detail.joby_phone);
+    const [jobyPhone2, setJobyPhone2] = useState(detail.joby_phone_2);
     const [jobyEmail, setJobyEmail] = useState(detail.joby_email);
     const [newPhone, setNewPhone] = useState('');
     const [newEmail, setNewEmail] = useState('');
@@ -217,9 +239,12 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
             {
                 first_name: first,
                 last_name: last,
+                second_first_name: first2,
+                second_last_name: last2,
                 phones: [...phones, ...extraPhone],
                 emails: [...emails, ...extraEmail],
                 joby_phone: jobyPhone,
+                joby_phone_2: jobyPhone2,
                 joby_email: jobyEmail,
             },
             {
@@ -253,11 +278,32 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
                         className="mt-1 block rounded border border-slate-300 px-2 py-1"
                     />
                 </label>
+                <label className="block">
+                    <span className="text-xs text-slate-600">Second owner first name</span>
+                    <input
+                        value={first2}
+                        onChange={(e) => setFirst2(e.target.value)}
+                        maxLength={80}
+                        placeholder="e.g. spouse"
+                        className="mt-1 block rounded border border-slate-300 px-2 py-1"
+                    />
+                </label>
+                <label className="block">
+                    <span className="text-xs text-slate-600">Second owner last name</span>
+                    <input
+                        value={last2}
+                        onChange={(e) => setLast2(e.target.value)}
+                        maxLength={80}
+                        placeholder="blank = same last name"
+                        className="mt-1 block rounded border border-slate-300 px-2 py-1"
+                    />
+                </label>
             </div>
+            <p className="text-xs text-slate-500">Postcard: {addressee(first, last, first2, last2)}</p>
 
             <div className="grid gap-3 md:grid-cols-2">
                 <fieldset className="space-y-1">
-                    <legend className="text-xs font-medium uppercase tracking-wide text-slate-500">Phones: keep, and the one for Joby</legend>
+                    <legend className="text-xs font-medium uppercase tracking-wide text-slate-500">Phones: keep, and the two for Joby</legend>
                     {phones.length === 0 && <p className="text-slate-500">No phones.</p>}
                     {phones.map((p, i) => (
                         <div key={p.number} className="flex items-center gap-2">
@@ -275,9 +321,22 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
                                     name={`jp-${home.parcel_id}`}
                                     disabled={!p.keep}
                                     checked={jobyPhone === p.number}
-                                    onChange={() => setJobyPhone(p.number)}
+                                    onChange={() => {
+                                        setJobyPhone(p.number);
+                                        if (jobyPhone2 === p.number) setJobyPhone2(null);
+                                    }}
                                 />
                                 Joby
+                            </label>
+                            <label className="flex items-center gap-1 text-xs">
+                                <input
+                                    type="radio"
+                                    name={`jp2-${home.parcel_id}`}
+                                    disabled={!p.keep || jobyPhone === p.number}
+                                    checked={jobyPhone2 === p.number}
+                                    onChange={() => setJobyPhone2(p.number)}
+                                />
+                                2nd
                             </label>
                         </div>
                     ))}
@@ -323,7 +382,8 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
             </div>
 
             <p className="text-xs text-slate-500">
-                Joby gets the phone and email marked Joby; the other kept ones go in the lead's note. A later trace keeps these choices.
+                Joby gets the phones marked Joby and 2nd and the email marked Joby; the other kept ones go in the lead's note. The lead's name is both
+                owners, as on the postcard. A later trace keeps these choices.
             </p>
             {Object.keys(errors).length > 0 && <p className="text-red-700">{errors.owner ?? Object.values(errors)[0]}</p>}
             <div className="flex gap-2">
