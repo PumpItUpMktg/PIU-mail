@@ -29,12 +29,56 @@ class HomeOwner extends Model
 
     protected function casts(): array
     {
-        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime'];
+        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array'];
     }
 
     public function isApproved(): bool
     {
         return $this->review_status === self::APPROVED;
+    }
+
+    /** @return list<array{number: string, type: string}> phones nobody set aside */
+    public function keptPhones(): array
+    {
+        $drop = (array) ($this->dropped['phones'] ?? []);
+
+        return array_values(array_filter((array) $this->phones, fn ($p) => ! in_array($p['number'] ?? '', $drop, true)));
+    }
+
+    /** @return list<string> emails nobody set aside */
+    public function keptEmails(): array
+    {
+        $drop = (array) ($this->dropped['emails'] ?? []);
+
+        return array_values(array_filter((array) $this->emails, fn ($e) => ! in_array($e, $drop, true)));
+    }
+
+    /** The phone for the Joby lead: the one a person chose, else the first mobile, else Tracerfy's primary, else the first kept. */
+    public function jobyPhone(): ?string
+    {
+        $kept = $this->keptPhones();
+        $numbers = array_column($kept, 'number');
+        if ($this->joby_phone !== null && in_array($this->joby_phone, $numbers, true)) {
+            return $this->joby_phone;
+        }
+        foreach ($kept as $p) {
+            if (str_contains(strtolower((string) ($p['type'] ?? '')), 'mobile')) {
+                return $p['number'];
+            }
+        }
+        if ($this->primary_phone !== null && in_array($this->primary_phone, $numbers, true)) {
+            return $this->primary_phone;
+        }
+
+        return $numbers[0] ?? null;
+    }
+
+    /** The email for the Joby lead: the one a person chose, else the first kept. */
+    public function jobyEmail(): ?string
+    {
+        $kept = $this->keptEmails();
+
+        return $this->joby_email !== null && in_array($this->joby_email, $kept, true) ? $this->joby_email : ($kept[0] ?? null);
     }
 
     /** @return BelongsTo<Parcel, $this> */

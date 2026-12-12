@@ -95,8 +95,8 @@ final class NeighborPush
 
                 continue;
             }
-            $phone = $owner->primary_phone ?? ($owner->phones[0]['number'] ?? null);
-            $email = $owner->emails[0] ?? null;
+            $phone = $owner->jobyPhone();
+            $email = $owner->jobyEmail();
             if ($phone === null && $email === null) {
                 $s['no_contact']++;
 
@@ -107,6 +107,11 @@ final class NeighborPush
                 .($technician ? " Technician: {$technician}." : '')
                 .($customer ? " Original customer: {$customer}." : '')
                 .($product ? " Product: {$product}." : ''));
+            // Joby takes one phone and one email: the others kept on the review page go in the note.
+            $morePhones = array_values(array_diff(array_column($owner->keptPhones(), 'number'), [$phone]));
+            $moreEmails = array_values(array_diff($owner->keptEmails(), [$email]));
+            $note .= ($morePhones ? ' Other phones: '.implode(', ', $morePhones).'.' : '')
+                .($moreEmails ? ' Other emails: '.implode(', ', $moreEmails).'.' : '');
 
             try {
                 $res = $client->createLead(array_filter([

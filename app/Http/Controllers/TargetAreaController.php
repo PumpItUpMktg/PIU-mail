@@ -386,7 +386,7 @@ class TargetAreaController extends Controller
     {
         $rows = app(TracerfyCsv::class)->rows($area);
         $ids = array_column($rows, 'piu_parcel_id');
-        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails', 'review_status']);
+        $owners = HomeOwner::query()->whereIn('parcel_id', $ids)->get(['parcel_id', 'traced_at', 'phones', 'emails', 'dropped', 'review_status']);
         $plan = app(TracerfyTraces::class)->plan($area);
         $last = TracerfyTrace::query()->where('target_area_id', $area->id)->latest()->first();
         $tz = config('piu.timezone');
@@ -396,7 +396,7 @@ class TargetAreaController extends Controller
             'named' => $owners->count(),
             'approved' => $owners->where('review_status', HomeOwner::APPROVED)->count(),
             'pending' => $owners->where('review_status', HomeOwner::PENDING)->count(),
-            'with_contact' => $owners->filter(fn (HomeOwner $o) => ! empty($o->phones) || ! empty($o->emails))->count(),
+            'with_contact' => $owners->filter(fn (HomeOwner $o) => $o->keptPhones() !== [] || $o->keptEmails() !== [])->count(),
             'traced_at' => $owners->max('traced_at')?->setTimezone($tz)->format('M j, Y'),
             'code_cities' => count(array_filter($rows, fn ($r) => TracerfyCsv::cityIsCode($r['city']))),
             'trace' => [

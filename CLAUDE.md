@@ -339,6 +339,14 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   sets the area's other named homes aside. Only approved names go on postcards
   (`addresseeFor`) and into Joby (`NeighborPush`, counted as `not_approved`).
   Names saved before this change start as pending.
+- **Corrections (owner decision 2026-12-12):** Edit on the review page
+  (`PATCH /target-areas/{id}/owners/{parcelId}`) fixes the name, keeps/drops/adds
+  phones and emails (`home_owners.dropped`), and picks `joby_phone` /
+  `joby_email`. `HomeOwner::jobyPhone()` = chosen, else first kept mobile, else
+  Tracerfy's primary, else first kept; `jobyEmail()` = chosen, else first kept.
+  Joby gets one of each; the other kept ones go in the lead's `notes_internal`.
+  A re-trace of an edited home (`edited_at`) keeps the name and choices and
+  only adds new numbers/emails, not chosen.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).
