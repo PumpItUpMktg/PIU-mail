@@ -63,7 +63,7 @@ final class TracerfyCsv
     /**
      * @return array{saved: int, no_name: int, not_in_area: int, blocked: int, rows: int}
      */
-    public function import(TargetArea $area, string $csv): array
+    public function import(TargetArea $area, string $csv, bool $save = true): array
     {
         $lines = self::parse($csv);
         if ($lines === []) {
@@ -82,7 +82,7 @@ final class TracerfyCsv
         $stats = ['saved' => 0, 'no_name' => 0, 'not_in_area' => 0, 'blocked' => 0, 'rows' => 0];
         $saved = [];
 
-        DB::transaction(function () use ($lines, $header, $allowed, $blocked, $area, &$stats, &$saved) {
+        DB::transaction(function () use ($lines, $header, $allowed, $blocked, $area, $save, &$stats, &$saved) {
             foreach ($lines as $line) {
                 if (array_filter($line, fn ($v) => trim((string) $v) !== '') === []) {
                     continue;
@@ -104,6 +104,11 @@ final class TracerfyCsv
                 $last = self::clean($row['last_name'] ?? null, 80);
                 if ($first === null && $last === null) {
                     $stats['no_name']++; // a miss: keep whatever we had
+
+                    continue;
+                }
+                if (! $save) {
+                    $stats['saved']++; // practice run: counted, never kept
 
                     continue;
                 }
@@ -133,6 +138,63 @@ final class TracerfyCsv
         }
 
         return $stats;
+    }
+
+    /**
+     * Tracerfy's API results file may drop columns it doesn't know. When it has
+     * no piu_parcel_id, put it back by matching each row to a home that was sent
+     * (street + ZIP, else street + state). Rows that match nothing stay blank
+     * and count as "not in this area" on import.
+     *
+     * @param  list<array{piu_parcel_id: string, address: string, city: string, state: string, zip: string}>  $sent
+     */
+    public static function withParcelIds(string $csv, array $sent): string
+    {
+        $lines = self::parse($csv);
+        if ($lines === []) {
+            return $csv;
+        }
+        $header = array_map(fn ($h) => self::column((string) $h), $lines[0]);
+        if (in_array('piu_parcel_id', $header, true)) {
+            return $csv;
+        }
+        $street = fn ($v) => trim((string) preg_replace('/\s+/', ' ', strtoupper((string) $v)));
+        $zip5 = fn ($v) => substr((string) preg_replace('/\D/', '', (string) $v), 0, 5);
+        $byZip = $byState = [];
+        foreach ($sent as $r) {
+            $byZip[$street($r['address']).'|'.$zip5($r['zip'])] = $r['piu_parcel_id'];
+            $byState[$street($r['address']).'|'.strtoupper(trim($r['state']))] = $r['piu_parcel_id'];
+        }
+        $col = array_flip($header);
+        $f = fopen('php://temp', 'r+');
+        fputcsv($f, array_merge(['piu_parcel_id'], $lines[0]), ',', '"', '');
+        foreach (array_slice($lines, 1) as $line) {
+            $get = fn (string $c) => isset($col[$c]) ? ($line[$col[$c]] ?? '') : '';
+            $addr = $street($get('address'));
+            $zip = $zip5($get('zip') ?: $get('site_zip'));
+            $id = ($zip !== '' ? ($byZip[$addr.'|'.$zip] ?? null) : null) ?? $byState[$addr.'|'.strtoupper(trim($get('state')))] ?? '';
+            fputcsv($f, array_merge([$id], $line), ',', '"', '');
+        }
+        rewind($f);
+        $out = (string) stream_get_contents($f);
+        fclose($f);
+
+        return $out;
+    }
+
+    /** The rows as a CSV file, for Tracerfy. */
+    public static function toCsv(array $rows): string
+    {
+        $f = fopen('php://temp', 'r+');
+        fputcsv($f, self::HEADER, ',', '"', '');
+        foreach ($rows as $row) {
+            fputcsv($f, array_values($row), ',', '"', '');
+        }
+        rewind($f);
+        $out = (string) stream_get_contents($f);
+        fclose($f);
+
+        return $out;
     }
 
     /**

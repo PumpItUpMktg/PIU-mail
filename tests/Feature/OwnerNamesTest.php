@@ -4,8 +4,10 @@ use App\Enums\MailingStatus;
 use App\Enums\Role;
 use App\Enums\SuppressionReason;
 use App\Jobs\CheckJobyNames;
+use App\Jobs\PollTracerfyTrace;
 use App\Jobs\PushNeighborsToJoby;
 use App\Jobs\SendPostcard;
+use App\Jobs\SubmitTracerfyTrace;
 use App\Joby\JobySync;
 use App\Joby\NeighborPush;
 use App\Lob\LobClient;
@@ -18,8 +20,10 @@ use App\Models\Parcel;
 use App\Models\PostcardDesign;
 use App\Models\Suppression;
 use App\Models\Tenant;
+use App\Models\TracerfyTrace;
 use App\Models\User;
 use App\Owners\NameCheck;
+use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
 use App\Suppression\SuppressionList;
 use App\TargetAreas\Approval;
@@ -378,4 +382,169 @@ test('Add to Joby: when Joby drops the mailer fields the leads still go in, and 
         ->and($s['custom_fields_kept'])->toBeFalse();
     Http::assertSent(fn (Request $r) => $r['custom_fields']['lead_mailer_neighbor'] !== '' && str_contains($r['notes_internal'], 'Neighbor mailer'));
     Http::assertSentCount(2); // two leads, nothing else
+});
+
+const TRACERFY_KEY = 'tf_SECRET_token_abcdefghijklmnopqrstuvwxyz';
+
+/** Tracerfy's API: queue 456 is pending for the first $pendingPolls looks, then done; its results file drops our piu_parcel_id column. */
+function tracerfyApiFake(int $traceStatus = 200, int $pendingPolls = 1): void
+{
+    $t = test();
+    $t->queueLooks = 0;
+    Http::fake(function (Request $r) use ($t, $traceStatus, $pendingPolls) {
+        if ($r->method() === 'POST' && str_ends_with($r->url(), '/v1/api/trace/')) {
+            return $traceStatus === 200
+                ? Http::response(['message' => 'Queue created', 'queue_id' => 456, 'status' => 'pending', 'rows_uploaded' => 3, 'trace_type' => 'advanced'])
+                : Http::response(['detail' => 'Insufficient credits'], $traceStatus);
+        }
+        if ($r->method() === 'GET' && str_contains($r->url(), '/v1/api/queues/')) {
+            $done = ++$t->queueLooks > $pendingPolls;
+
+            return Http::response([
+                ['id' => 455, 'pending' => false, 'download_url' => 'https://cdn.example.com/old.csv'],
+                ['id' => 456, 'pending' => ! $done, 'download_url' => $done ? 'https://cdn.example.com/q456.csv' : null, 'credits_deducted' => $done ? 6 : null],
+            ]);
+        }
+        if ($r->method() === 'GET' && str_contains($r->url(), '/v1/api/analytics/')) {
+            return Http::response(['balance' => 1234, 'total_queues' => 3]);
+        }
+        if ($r->method() === 'GET' && $r->url() === 'https://cdn.example.com/q456.csv') {
+            return Http::response("address,city,state,zip,first_name,last_name,mail_address,mail_city,mail_state,primary_phone,primary_phone_type,email_1\n"
+                ."14 N MAIN ST,PARSIPPANY-TROY HILLS,NJ,07054,JANE,DOE,14 N Main St,Parsippany,NJ,9735550101,Mobile,jane@example.com\n"
+                ."16 N MAIN ST,PARSIPPANY-TROY HILLS,NJ,07054,,,,,,,,\n"
+                ."12 N MAIN ST,PARSIPPANY-TROY HILLS,NJ,07054,PAT,ORIGIN,12 N Main St,Parsippany,NJ,,,\n");
+        }
+
+        return Http::response([], 404);
+    });
+}
+
+test('Trace owners: the confirm press sends only homes without a fresh name, never do-not-mail homes, and calls nothing until the job runs', function () {
+    Queue::fake();
+    Http::fake();
+    app(SuppressionList::class)->addParcel($this->office, $this->tenant->id, $this->c, SuppressionReason::DoNotMail);
+    ownerOf($this->b); // named today: left out
+    ownerOf($this->seedHome, ['traced_at' => now()->subDays(400)]); // too old: traced again
+    $url = "/target-areas/{$this->area->id}/tracerfy/trace";
+
+    // No key yet.
+    $this->actingAs($this->office)->post($url, ['homes' => 2])->assertSessionHasErrors(['trace' => 'No Tracerfy API key is saved for this company (admin > Tenants).']);
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+
+    $owners = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}")->assertOk()->viewData('page')['props']['owners']['trace'];
+    expect($owners)->toMatchArray(['homes' => 2, 'skipped_named' => 1, 'credits' => 4, 'trace_type' => 'advanced', 'has_key' => true, 'busy' => false, 'last' => null]);
+
+    // The count on the confirm screen must still be true.
+    $this->actingAs($this->office)->post($url, ['homes' => 3])->assertSessionHasErrors('trace');
+    $this->actingAs($this->tech)->post($url, ['homes' => 2])->assertForbidden();
+    $this->actingAs($this->office)->post($url, ['homes' => 2])->assertSessionHas('success', 'Sent 2 homes to Tracerfy. Results usually take a few minutes; this page updates when they are in.');
+
+    $trace = TracerfyTrace::withoutGlobalScopes()->sole();
+    expect($trace->status)->toBe(TracerfyTrace::SENDING)
+        ->and(collect($trace->rows)->pluck('piu_parcel_id')->sort()->values()->all())->toBe(collect([$this->a->id, $this->seedHome->id])->sort()->values()->all())
+        ->and($trace->credits_estimate)->toBe(4)
+        ->and($trace->user_id)->toBe($this->office->id);
+    Queue::assertPushed(SubmitTracerfyTrace::class, 1);
+    Http::assertNothingSent();
+
+    // One at a time per company.
+    $this->actingAs($this->office)->post($url, ['homes' => 2])->assertSessionHasErrors(['trace' => 'A Tracerfy trace is already running for this company. Wait for it to finish.']);
+    expect(TracerfyTrace::withoutGlobalScopes()->count())->toBe(1);
+});
+
+test('Trace owners: Tracerfy gets the homes, the results come back by address, names are saved and misses counted', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+    app(SuppressionList::class)->addParcel($this->office, $this->tenant->id, $this->c, SuppressionReason::DoNotMail);
+    tracerfyApiFake();
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy/trace", ['homes' => 3])->assertSessionHas('success');
+    $trace = TracerfyTrace::withoutGlobalScopes()->sole();
+
+    (new SubmitTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+    expect($trace->fresh()->status)->toBe(TracerfyTrace::WAITING)->and($trace->fresh()->queue_id)->toBe('456');
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v1/api/trace/') && $r->hasHeader('Authorization', 'Bearer '.TRACERFY_KEY)
+        && $r->isMultipart() && collect($r->data())->firstWhere('name', 'trace_type')['contents'] === 'advanced'
+        && str_contains(collect($r->data())->firstWhere('name', 'csv_file')['contents'], '14 N MAIN ST')
+        && ! str_contains(collect($r->data())->firstWhere('name', 'csv_file')['contents'], '18 N MAIN ST'));
+    Queue::assertPushed(PollTracerfyTrace::class, 1);
+
+    // Still pending: the job asks again later.
+    (new PollTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+    expect($trace->fresh()->status)->toBe(TracerfyTrace::WAITING);
+    Queue::assertPushed(PollTracerfyTrace::class, 2);
+
+    (new PollTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+    $trace->refresh();
+    expect($trace->status)->toBe(TracerfyTrace::DONE)
+        ->and($trace->credits_deducted)->toBe(6)
+        ->and($trace->result)->toMatchArray(['saved' => 2, 'no_name' => 1, 'not_in_area' => 0, 'rows' => 3])
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->value('first_name'))->toBe('JANE')
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->seedHome->id)->value('last_name'))->toBe('ORIGIN')
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->b->id)->exists())->toBeFalse();
+    Queue::assertPushed(PollTracerfyTrace::class, 2); // done: no more checks
+    Queue::assertPushed(CheckJobyNames::class);
+    // The results link is Tracerfy's CDN: the key never goes there.
+    Http::assertSent(fn (Request $r) => $r->url() === 'https://cdn.example.com/q456.csv' && ! $r->hasHeader('Authorization'));
+    Http::assertSentCount(4); // one trace, two looks at the queue list, one download
+
+    $last = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}")->viewData('page')['props']['owners']['trace']['last'];
+    expect($last)->toMatchArray(['status' => 'done', 'homes' => 3, 'credits_deducted' => 6, 'error' => null]);
+});
+
+test('Trace owners: no credits stops the run with a plain message, is never retried and never shows the key', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+    tracerfyApiFake(402);
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy/trace", ['homes' => 4])->assertSessionHas('success');
+    $trace = TracerfyTrace::withoutGlobalScopes()->sole();
+
+    (new SubmitTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+    $trace->refresh();
+    expect($trace->status)->toBe(TracerfyTrace::FAILED)
+        ->and($trace->error)->toContain('Not enough Tracerfy credits.')->toContain('HTTP 402')->not->toContain(TRACERFY_KEY);
+    Http::assertSentCount(1);
+    Queue::assertNotPushed(PollTracerfyTrace::class);
+
+    // A failed run frees the button.
+    expect($this->actingAs($this->office)->get("/target-areas/{$this->area->id}")->viewData('page')['props']['owners']['trace']['busy'])->toBeFalse();
+});
+
+test('Trace owners balance: read for the confirm box, never spends', function () {
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+    tracerfyApiFake();
+    $this->actingAs($this->office)->getJson("/target-areas/{$this->area->id}/tracerfy/balance")->assertOk()->assertExactJson(['balance' => 1234, 'error' => null]);
+    Http::assertNotSent(fn (Request $r) => $r->method() === 'POST');
+    $this->actingAs($this->tech)->getJson("/target-areas/{$this->area->id}/tracerfy/balance")->assertForbidden();
+});
+
+test('Trace owners practice mode: Tracerfy\'s test server, results counted, nothing saved as a name', function () {
+    Queue::fake();
+    config(['piu.tracerfy.base_url' => 'https://mock.tracerfy.com']);
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+    tracerfyApiFake(pendingPolls: 0);
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy/trace", ['homes' => 4])->assertSessionHas('success', 'Practice trace started. Results usually take a few minutes; this page updates when they are in.');
+    $trace = TracerfyTrace::withoutGlobalScopes()->sole();
+
+    (new SubmitTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+    (new PollTracerfyTrace($trace->id))->handle(app(TracerfyTraces::class), app(CurrentTenant::class));
+
+    expect($trace->fresh()->status)->toBe(TracerfyTrace::DONE)
+        ->and($trace->fresh()->practice)->toBeTrue()
+        ->and($trace->fresh()->result['saved'])->toBe(2)
+        ->and(HomeOwner::withoutGlobalScopes()->count())->toBe(0);
+    Http::assertSent(fn (Request $r) => str_starts_with($r->url(), 'https://mock.tracerfy.com/v1/api/trace/'));
+    Queue::assertNotPushed(CheckJobyNames::class);
+});
+
+test('Tracerfy key: per company, encrypted, never serialized; the env key serves only the fallback company', function () {
+    $this->tenant->update(['tracerfy_api_key' => TRACERFY_KEY]);
+    expect(DB::table('tenants')->where('id', $this->tenant->id)->value('tracerfy_api_key'))->not->toContain('tf_SECRET')
+        ->and($this->tenant->fresh()->toArray())->not->toHaveKey('tracerfy_api_key')
+        ->and($this->tenant->fresh()->tracerfyKey())->toBe(TRACERFY_KEY);
+
+    config(['piu.tracerfy.key' => 'env_key', 'piu.tracerfy.fallback_tenant' => 'someone-else']);
+    $this->tenant->update(['tracerfy_api_key' => null]);
+    expect($this->tenant->fresh()->tracerfyKey())->toBeNull();
+    config(['piu.tracerfy.fallback_tenant' => $this->tenant->slug]);
+    expect($this->tenant->fresh()->tracerfyKey())->toBe('env_key');
 });

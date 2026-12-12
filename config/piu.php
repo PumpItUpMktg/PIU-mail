@@ -100,6 +100,21 @@ return [
         'name_max_age_days' => (int) env('PIU_OWNER_NAME_MAX_AGE_DAYS', 365),
     ],
 
+    // Tracerfy's API (owner decision 2026-12-12): "Trace owners" on a Target
+    // Area sends its homes and saves the results. Each company saves its own key
+    // in admin > Tenants; TRACERFY_API_KEY is a fallback for ONE company only.
+    // Set TRACERFY_BASE_URL=https://mock.tracerfy.com for practice mode: fake
+    // data, no credits, and nothing is saved as an owner name.
+    'tracerfy' => [
+        'base_url' => env('TRACERFY_BASE_URL', 'https://tracerfy.com'),
+        'key' => env('TRACERFY_API_KEY'),
+        'fallback_tenant' => env('TRACERFY_FALLBACK_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
+        'trace_type' => env('TRACERFY_TRACE_TYPE', 'advanced'),   // normal = 1 credit, advanced = 2, per home
+        'credits_per_home' => ['normal' => 1, 'advanced' => 2],
+        'poll_seconds' => (int) env('TRACERFY_POLL_SECONDS', 60),
+        'max_wait_hours' => (int) env('TRACERFY_MAX_WAIT_HOURS', 6),
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],

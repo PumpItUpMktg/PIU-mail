@@ -25,6 +25,17 @@ class TenantForm
                     ->required(),
                 TextInput::make('slug')
                     ->required(),
+                Section::make('Tracerfy')
+                    ->description('Tracerfy API key, used by "Trace owners" on a Target Area (spends credits only when Office confirms). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->schema([
+                        TextInput::make('tracerfy_api_key')
+                            ->label('Tracerfy API key')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->tracerfy_api_key) ? '•••••••• saved' : 'Bearer token from tracerfy.com')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                    ]),
                 Section::make('Joby')
                     ->description('Read-only Joby API key (leads, invoices, settings). Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
