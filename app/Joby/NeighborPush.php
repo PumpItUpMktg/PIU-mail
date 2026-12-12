@@ -62,7 +62,7 @@ final class NeighborPush
         $customers = $jobs->pluck('parcel_id')->filter()
             ->merge($keys->filter(fn ($k) => $jobs->contains('address_key', $k))->keys())->flip();
 
-        $s = ['added' => 0, 'linked' => 0, 'already' => 0, 'customer' => 0, 'no_name' => 0, 'no_contact' => 0, 'failed' => 0,
+        $s = ['added' => 0, 'linked' => 0, 'already' => 0, 'customer' => 0, 'no_name' => 0, 'not_approved' => 0, 'no_contact' => 0, 'failed' => 0,
             'custom_fields_kept' => null, 'error' => null];
         $tags = array_filter([
             $fieldKeys['neighbor'] ?? '' => $mailing->name,
@@ -87,6 +87,11 @@ final class NeighborPush
             }
             if ($owner === null || $parcel === null || $owner->fullName() === null) {
                 $s['no_name']++;
+
+                continue;
+            }
+            if (! $owner->isApproved()) {
+                $s['not_approved']++;
 
                 continue;
             }

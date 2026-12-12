@@ -326,6 +326,19 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   practice mode: fake data, no credits, results counted but never saved.
   MUNI-coded towns are sent with their ZIP and a warning. Tracerfy's docs don't
   say misses are free; `credits_deducted` is recorded per run.
+  The CSV is written by header key (`TracerfyCsv::toCsv`): rows read back from
+  jsonb come with their keys re-sorted, so never write them by position. The
+  file is named after the area. Job #286106 (AMY-MERCER-2612-01, 59 homes, 0
+  matched) charged 0 credits, so misses look free on Advanced.
+- **Review (owner decision 2026-12-12):** `home_owners.review_status` pending |
+  approved | rejected. Every import (upload or trace) sets pending, re-traces
+  too. Target Area > Owner names > "Review owner names"
+  (`OwnerReviewController`, `/target-areas/{id}/owners`) lists the area's homes
+  with owner, owner-occupied (`livesAt`), phone/email counts; owner-occupied
+  pending names start ticked, the rest unticked. Saving approves the ticked and
+  sets the area's other named homes aside. Only approved names go on postcards
+  (`addresseeFor`) and into Joby (`NeighborPush`, counted as `not_approved`).
+  Names saved before this change start as pending.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).

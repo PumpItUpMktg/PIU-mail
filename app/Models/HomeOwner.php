@@ -18,11 +18,23 @@ class HomeOwner extends Model
     /** Lob's limit for the name line. */
     public const NAME_MAX = 40;
 
+    /** Review: a name is used on postcards and in Joby only once a person approves it. */
+    public const PENDING = 'pending';
+
+    public const APPROVED = 'approved';
+
+    public const REJECTED = 'rejected';
+
     protected $guarded = ['id'];
 
     protected function casts(): array
     {
-        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime'];
+        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime'];
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->review_status === self::APPROVED;
     }
 
     /** @return BelongsTo<Parcel, $this> */
@@ -69,8 +81,8 @@ class HomeOwner extends Model
     }
 
     /**
-     * The postcard's name line: "Jane Smith or Current Resident" when the owner
-     * lives there and the trace is fresh, else "Current Resident".
+     * The postcard's name line: "Jane Smith or Current Resident" when the name
+     * is approved, the owner lives there and the trace is fresh, else "Current Resident".
      */
     public static function addresseeFor(?self $owner, Parcel $parcel): string
     {
@@ -78,7 +90,7 @@ class HomeOwner extends Model
             && $owner->traced_at->gte(now()->subDays((int) config('piu.owners.name_max_age_days', 365)));
         $name = $owner?->fullName();
 
-        if ($fresh && $name !== null && $owner->livesAt($parcel)) {
+        if ($fresh && $name !== null && $owner->isApproved() && $owner->livesAt($parcel)) {
             $line = $name.' or Current Resident';
             if (mb_strlen($line) <= self::NAME_MAX) {
                 return $line;

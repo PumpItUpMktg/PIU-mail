@@ -127,6 +127,10 @@ final class TracerfyCsv
                     'source' => 'tracerfy',
                     'traced_at' => now(),
                     'joby_push_error' => null,
+                    // New or re-traced: waits for a person's review before it is used.
+                    'review_status' => HomeOwner::PENDING,
+                    'reviewed_at' => null,
+                    'reviewed_by' => null,
                 ]);
                 $stats['saved']++;
                 $saved[] = $id;

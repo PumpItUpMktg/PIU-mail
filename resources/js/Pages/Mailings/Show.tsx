@@ -48,6 +48,7 @@ type PushSummary = {
     already?: number;
     customer?: number;
     no_name?: number;
+    not_approved?: number;
     no_contact?: number;
     failed?: number;
     custom_fields_kept?: boolean | null;
@@ -229,6 +230,7 @@ function JobyPanel({ mailing, joby, pushing, error }: { mailing: Mailing; joby: 
               ['already', 'were already in Joby from PIU-mail'],
               ['customer', 'skipped: already your customers'],
               ['no_name', 'skipped: no owner name'],
+              ['not_approved', 'skipped: owner name not approved'],
               ['no_contact', 'skipped: no phone or email'],
               ['failed', 'failed'],
           ] as const).filter(([k]) => (s[k] ?? 0) > 0)

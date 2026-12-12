@@ -1,4 +1,4 @@
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 type TraceRun = {
@@ -15,6 +15,8 @@ type TraceRun = {
 export type Owners = {
     homes: number;
     named: number;
+    approved: number;
+    pending: number;
     with_contact: number;
     traced_at: string | null;
     code_cities: number;
@@ -71,6 +73,15 @@ export default function OwnerNamesPanel({ areaId, owners, canUpload }: { areaId:
                 {owners.named > 0 && <>, {owners.with_contact} with a phone or email</>}
                 {owners.traced_at && <span className="text-slate-500"> · traced {owners.traced_at}</span>}
             </p>
+            {owners.named > 0 && (
+                <p className="text-slate-700">
+                    {owners.approved} approved for postcards and Joby
+                    {owners.pending > 0 && <span className="text-amber-800">, {owners.pending} waiting for review</span>}.{' '}
+                    <Link href={`/target-areas/${areaId}/owners`} className="underline">
+                        Review owner names
+                    </Link>
+                </p>
+            )}
             {last && <LastTrace run={last} />}
             {canUpload && <TraceOwners areaId={areaId} trace={owners.trace} running={running} />}
             {canUpload && (

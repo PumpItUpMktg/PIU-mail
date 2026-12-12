@@ -68,7 +68,7 @@ function ownerOf(Parcel $p, array $over = []): HomeOwner
         'tenant_id' => test()->tenant->id, 'parcel_id' => $p->id, 'first_name' => 'JANE', 'last_name' => 'DOE',
         'mail_address' => $p->site_address, 'mail_city' => 'Parsippany', 'mail_state' => 'NJ', 'mail_zip' => '07054',
         'primary_phone' => '9735550101', 'phones' => [['number' => '9735550101', 'type' => 'Mobile']], 'emails' => ['jane@example.com'],
-        'traced_at' => now(),
+        'traced_at' => now(), 'review_status' => HomeOwner::APPROVED,
     ]);
 }
 
@@ -125,7 +125,7 @@ test('Tracerfy upload: matches by piu_parcel_id, keeps names, phones and emails,
     ]);
 
     $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy", ['file' => $file])
-        ->assertRedirect()->assertSessionHas('success', 'Owner names saved for 2 of 4 homes (1 had no name, 1 not in this area).');
+        ->assertRedirect()->assertSessionHas('success', 'Owner names saved for 2 of 4 homes (1 had no name, 1 not in this area). Review them before they go on postcards or into Joby.');
 
     $a = HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
     expect($a->first_name)->toBe('JANE')
@@ -564,4 +564,64 @@ test('Tracerfy key: per company, encrypted, never serialized; the env key serves
     expect($this->tenant->fresh()->tracerfyKey())->toBeNull();
     config(['piu.tracerfy.fallback_tenant' => $this->tenant->slug]);
     expect($this->tenant->fresh()->tracerfyKey())->toBe('env_key');
+});
+
+test('owner name review: new and re-traced names wait for review, and only approved names go on postcards and into Joby', function () {
+    Queue::fake();
+    $this->a->refresh();
+    ownerOf($this->a); // approved earlier
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/tracerfy", ['file' => tracerfyResult([
+        [$this->a->id, '14 N MAIN ST', 'PARSIPPANY', 'NJ', '07054', 'JANE', 'DOE', '14 N Main St', 'Parsippany', 'NJ', '07054', '9735550101', 'Mobile', 'jane@example.com', '', '', ''],
+    ])])->assertSessionHas('success');
+
+    $owner = HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
+    expect($owner->review_status)->toBe(HomeOwner::PENDING) // re-traced: back to review
+        ->and($owner->reviewed_at)->toBeNull()
+        ->and(HomeOwner::addresseeFor($owner, $this->a))->toBe('Current Resident');
+
+    $owner->review_status = HomeOwner::REJECTED;
+    expect(HomeOwner::addresseeFor($owner, $this->a))->toBe('Current Resident');
+    $owner->review_status = HomeOwner::APPROVED;
+    expect(HomeOwner::addresseeFor($owner, $this->a))->toBe('Jane Doe or Current Resident');
+
+    // Add to Joby skips a name nobody approved.
+    $owner->forceFill(['review_status' => HomeOwner::PENDING])->save();
+    neighborJobyFake();
+    $s = app(NeighborPush::class)->run(sentMailing([$this->a]));
+    expect($s)->toMatchArray(['added' => 0, 'not_approved' => 1, 'no_name' => 0]);
+});
+
+test('owner name review page: every home with its owner, owner-occupied and contacts; saving approves the ticked and sets the rest aside', function () {
+    $this->a->refresh();
+    $this->b->refresh();
+    ownerOf($this->a, ['review_status' => HomeOwner::PENDING]);
+    ownerOf($this->b, ['review_status' => HomeOwner::PENDING, 'first_name' => 'LAND', 'last_name' => 'LORD', 'mail_address' => 'PO BOX 9', 'emails' => []]);
+    ownerOf($this->stranger, ['review_status' => HomeOwner::PENDING]); // another area's home
+
+    $page = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->assertOk()->viewData('page');
+    expect($page['component'])->toBe('TargetAreas/Owners')->and($page['props']['canReview'])->toBeTrue();
+    $homes = collect($page['props']['homes'])->keyBy('parcel_id');
+    expect($homes[$this->a->id])->toMatchArray(['name' => 'Jane Doe', 'owner_occupied' => true, 'phones' => 1, 'emails' => 1, 'status' => 'pending'])
+        ->and($homes[$this->b->id])->toMatchArray(['name' => 'Land Lord', 'owner_occupied' => false, 'emails' => 0, 'status' => 'pending'])
+        ->and($homes[$this->b->id]['mail_address'])->toContain('PO BOX 9')
+        ->and($homes[$this->seedHome->id]['status'])->toBe('not_found')
+        ->and($homes->has($this->stranger->id))->toBeFalse();
+
+    // Ticking a home from another area changes nothing there.
+    $this->actingAs($this->office)->put("/target-areas/{$this->area->id}/owners", ['approved' => [$this->a->id, $this->stranger->id]])
+        ->assertRedirect("/target-areas/{$this->area->id}")
+        ->assertSessionHas('success', 'Owner names approved for 1 homes, 1 set aside (they mail as Current Resident).');
+    $status = fn ($p) => HomeOwner::withoutGlobalScopes()->where('parcel_id', $p->id)->value('review_status');
+    expect($status($this->a))->toBe(HomeOwner::APPROVED)
+        ->and($status($this->b))->toBe(HomeOwner::REJECTED)
+        ->and($status($this->stranger))->toBe(HomeOwner::PENDING)
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->value('reviewed_by'))->toBe($this->office->id);
+
+    $panel = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}")->viewData('page')['props']['owners'];
+    expect($panel)->toMatchArray(['named' => 2, 'approved' => 1, 'pending' => 0]);
+
+    // A tech can look but not approve.
+    $this->actingAs($this->tech)->get("/target-areas/{$this->area->id}/owners")->assertOk();
+    $this->actingAs($this->tech)->put("/target-areas/{$this->area->id}/owners", ['approved' => [$this->b->id]])->assertForbidden();
+    expect($status($this->b))->toBe(HomeOwner::REJECTED);
 });
