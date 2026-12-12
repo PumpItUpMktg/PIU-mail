@@ -115,6 +115,20 @@ return [
         'max_wait_hours' => (int) env('TRACERFY_MAX_WAIT_HOURS', 6),
     ],
 
+    // ZeroBounce email checks (owner decision 2026-12-12): "Check emails" on the
+    // owner review page validates each kept email (1 credit each, unknown free;
+    // recent-use data costs extra) and adds when the inbox was last used. Each
+    // company saves its key in admin > Tenants; ZEROBOUNCE_API_KEY is a fallback
+    // for ONE company only. An email checked within recheck_days isn't resent.
+    'zerobounce' => [
+        'base_url' => env('ZEROBOUNCE_BASE_URL', 'https://api.zerobounce.net'),
+        'key' => env('ZEROBOUNCE_API_KEY'),
+        'fallback_tenant' => env('ZEROBOUNCE_FALLBACK_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
+        'activity_data' => (bool) env('ZEROBOUNCE_ACTIVITY_DATA', true),
+        'batch_size' => 100,
+        'recheck_days' => (int) env('ZEROBOUNCE_RECHECK_DAYS', 90),
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],

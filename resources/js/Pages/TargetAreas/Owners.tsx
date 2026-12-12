@@ -22,17 +22,33 @@ type Detail = {
     second_first_name: string;
     second_last_name: string;
     phones: { number: string; type: string; keep: boolean }[];
-    emails: { email: string; keep: boolean }[];
+    emails: { email: string; keep: boolean; check: Check | null }[];
     joby_phone: string | null;
     joby_phone_2: string | null;
     joby_email: string | null;
     edited_at: string | null;
 };
 
+type Check = { status: string; label: string; tone: 'good' | 'maybe' | 'bad' };
+
+type EmailCheck = {
+    to_check: number;
+    has_key: boolean;
+    recheck_days: number;
+    last: { state: string; count?: number; checked?: number; set_aside?: number; error?: string | null; at?: string } | null;
+};
+
 type Props = {
     area: { id: string; name: string };
     homes: Row[];
     canReview: boolean;
+    emailCheck: EmailCheck | null;
+};
+
+const TONE: Record<Check['tone'], string> = {
+    good: 'bg-green-50 text-green-800',
+    maybe: 'bg-amber-50 text-amber-800',
+    bad: 'bg-red-50 text-red-800',
 };
 
 const STATUS: Record<Row['status'], string> = {
@@ -47,7 +63,7 @@ const STATUS: Record<Row['status'], string> = {
  * into Joby; unticked ones mail as "Current Resident". A home the owner doesn't
  * live in starts unticked.
  */
-export default function Owners({ area, homes, canReview }: Props) {
+export default function Owners({ area, homes, canReview, emailCheck }: Props) {
     const named = homes.filter((h) => h.status !== 'not_found');
     const start = () => new Set(named.filter((h) => h.status === 'approved' || (h.status === 'pending' && h.owner_occupied)).map((h) => h.parcel_id));
     const [ticked, setTicked] = useState<Set<string>>(start);
@@ -109,6 +125,7 @@ export default function Owners({ area, homes, canReview }: Props) {
                         </button>
                     </div>
                 )}
+                {emailCheck && <CheckEmails areaId={area.id} check={emailCheck} />}
                 {!canReview && <p className="text-sm text-slate-500">Approve the Target Area first to review its owner names.</p>}
 
                 <div className="overflow-x-auto rounded border border-slate-200 bg-white">
@@ -195,6 +212,101 @@ export default function Owners({ area, homes, canReview }: Props) {
 }
 
 /** Preview of the postcard's name line, as HomeOwner::addresseeFor builds it (40 characters). */
+/**
+ * "Check emails": sends the kept emails of this area's named homes to
+ * ZeroBounce after a confirm box with the count and the balance. Bad ones
+ * (invalid, spam trap, do not mail) are set aside and can be ticked back on
+ * Edit; each email gets a tag, and Joby gets the valid one used most recently
+ * unless someone picked another.
+ */
+function CheckEmails({ areaId, check }: { areaId: string; check: EmailCheck }) {
+    const { errors } = usePage<{ errors: Record<string, string> }>().props;
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [balance, setBalance] = useState<{ balance: number | null; error: string | null } | null>(null);
+    const running = check.last?.state === 'queued' || check.last?.state === 'running';
+
+    function openConfirm() {
+        setOpen(true);
+        setBalance(null);
+        fetch(`/target-areas/${areaId}/owners/zerobounce/balance`, { headers: { Accept: 'application/json' } })
+            .then((r) => r.json())
+            .then(setBalance)
+            .catch(() => setBalance({ balance: null, error: "Couldn't read the balance." }));
+    }
+
+    function confirm() {
+        setBusy(true);
+        router.post(
+            `/target-areas/${areaId}/owners/check-emails`,
+            { emails: check.to_check },
+            { preserveScroll: true, onFinish: () => (setBusy(false), setOpen(false)) },
+        );
+    }
+
+    if (!check.has_key) {
+        return <p className="text-sm text-slate-500">To check emails with ZeroBounce, save a ZeroBounce API key in admin &gt; Tenants.</p>;
+    }
+    const last = check.last;
+    const short = balance?.balance != null && balance.balance < check.to_check;
+
+    return (
+        <div className="space-y-1.5 rounded border border-slate-200 bg-white p-3 text-sm">
+            {!open ? (
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={openConfirm}
+                        disabled={running || check.to_check === 0}
+                        className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+                    >
+                        Check emails
+                    </button>
+                    <span className="text-slate-600">
+                        {running
+                            ? `Checking ${last?.count ?? ''} emails with ZeroBounce… refresh in a minute.`
+                            : check.to_check === 0
+                              ? `Every kept email here was checked in the last ${check.recheck_days} days.`
+                              : `${check.to_check} kept ${check.to_check === 1 ? 'email' : 'emails'} not checked in the last ${check.recheck_days} days.`}
+                    </span>
+                </div>
+            ) : (
+                <div className="space-y-1.5 rounded border border-slate-300 bg-slate-50 p-2.5">
+                    <p className="font-medium text-slate-900">Check {check.to_check} emails with ZeroBounce?</p>
+                    <p className="text-slate-700">
+                        About {check.to_check} credits, one per email; ZeroBounce doesn't charge for results it can't tell.
+                        {balance === null && ' Reading your balance…'}
+                        {balance?.balance != null && ` Balance: ${balance.balance.toLocaleString()} credits.`}
+                        {balance?.error && ` ${balance.error}`}
+                    </p>
+                    <p className="text-slate-600">Invalid, spam-trap and do-not-mail emails are set aside; you can tick one back on Edit.</p>
+                    {short && <p className="text-red-700">The balance is lower than the count; ZeroBounce may stop partway.</p>}
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={confirm}
+                            disabled={busy}
+                            className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+                        >
+                            {busy ? 'Sending…' : `Confirm: check ${check.to_check} emails`}
+                        </button>
+                        <button type="button" onClick={() => setOpen(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            )}
+            {last?.state === 'done' && (last.checked ?? 0) > 0 && (
+                <p className="text-slate-600">
+                    Last check: {last.checked} emails, {last.set_aside ?? 0} set aside.
+                </p>
+            )}
+            {last?.state === 'done' && last.error && <p className="text-red-700">The last check stopped: {last.error}</p>}
+            {errors.check && <p className="text-red-700">{errors.check}</p>}
+        </div>
+    );
+}
+
 function addressee(first: string, last: string, first2: string, last2: string): string {
     const t = (v: string) => v.trim();
     const one = [t(first), t(last)].filter(Boolean).join(' ');
@@ -360,6 +472,12 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
                                 onChange={() => setEmails(emails.map((x, j) => (j === i ? { ...x, keep: !x.keep } : x)))}
                             />
                             <span className={e.keep ? 'break-all' : 'break-all text-slate-400 line-through'}>{e.email}</span>
+                            {e.check && (
+                                <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${TONE[e.check.tone]}`}>
+                                    {e.check.label}
+                                    {e.check.tone === 'bad' && !e.keep && ' (set aside)'}
+                                </span>
+                            )}
                             <label className="ml-auto flex items-center gap-1 text-xs">
                                 <input
                                     type="radio"

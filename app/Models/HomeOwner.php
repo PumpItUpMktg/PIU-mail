@@ -29,7 +29,7 @@ class HomeOwner extends Model
 
     protected function casts(): array
     {
-        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array'];
+        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array', 'email_checks' => 'array'];
     }
 
     public function isApproved(): bool
@@ -95,11 +95,51 @@ class HomeOwner extends Model
     }
 
     /** The email for the Joby lead: the one a person chose, else the first kept. */
+    /**
+     * The one email Joby gets: the person's pick if still kept; otherwise
+     * the best ZeroBounce result (valid, most recently used first, then
+     * catch-all, then unknown or not yet checked), keeping Tracerfy's order
+     * within a rank.
+     */
     public function jobyEmail(): ?string
     {
         $kept = $this->keptEmails();
+        if ($this->joby_email !== null && in_array($this->joby_email, $kept, true)) {
+            return $this->joby_email;
+        }
+        $ranked = [];
+        foreach ($kept as $i => $email) {
+            $ranked[] = [$this->emailRank($email), $i, $email];
+        }
+        sort($ranked);
 
-        return $this->joby_email !== null && in_array($this->joby_email, $kept, true) ? $this->joby_email : ($kept[0] ?? null);
+        return $ranked[0][2] ?? null;
+    }
+
+    /** @return array{status: string, sub_status: ?string, active_in_days: ?string, checked_at?: string}|null */
+    public function emailCheck(string $email): ?array
+    {
+        $c = ((array) $this->email_checks)[$email] ?? null;
+
+        return is_array($c) ? $c : null;
+    }
+
+    /** Lower is better. Valid 0-6 by recent use, catch-all 10, unknown/unchecked 20, anything else 30. */
+    public function emailRank(string $email): int
+    {
+        $c = $this->emailCheck($email);
+        if ($c === null) {
+            return 20;
+        }
+
+        return match ($c['status'] ?? null) {
+            'valid' => match ((string) ($c['active_in_days'] ?? '')) {
+                '30' => 0, '60' => 1, '90' => 2, '180' => 3, '365' => 4, '365+' => 5, default => 6,
+            },
+            'catch-all' => 10,
+            'unknown' => 20,
+            default => 30,
+        };
     }
 
     /** @return BelongsTo<Parcel, $this> */

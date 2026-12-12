@@ -356,6 +356,20 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   next kept mobile, else next kept. `NameCheck` counts either owner.
   A re-trace of an edited home (`edited_at`) keeps the name and choices and
   only adds new numbers/emails, not chosen.
+- **Email check (ZeroBounce, owner picks 2026-12-12):** "Check emails" on Review
+  owner names (Office, approved area) sends the kept emails of the area's named
+  homes not checked in `ZEROBOUNCE_RECHECK_DAYS` (90) to ZeroBounce
+  (`App\Owners\EmailChecks`, job `CheckOwnerEmails`, tries 1, batches of 100,
+  recent-use data on). Only the confirm press spends credits (~1 per email,
+  "unknown" free); the press must match the planned count. Results go in
+  `home_owners.email_checks` {email: status, sub_status, active_in_days,
+  checked_at}. invalid / spamtrap / do_not_mail are added to `dropped.emails`
+  (tick back on Edit); catch-all and unknown are only tagged. `jobyEmail()`:
+  the user's pick, else valid by most recent use, then catch-all, then
+  unknown/unchecked. Saving Edit with the suggested email stores no pick. Key:
+  per company in admin > Tenants (encrypted); `ZEROBOUNCE_API_KEY` only for
+  `ZEROBOUNCE_FALLBACK_TENANT` (default: the Joby fallback tenant). Last run
+  state is in the cache (`zerobounce:area:{id}`), not the database.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).
