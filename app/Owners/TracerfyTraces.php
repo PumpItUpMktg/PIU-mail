@@ -101,7 +101,7 @@ final class TracerfyTraces
             return;
         }
         try {
-            $queueId = $this->client($trace)->trace(TracerfyCsv::toCsv($trace->rows), $trace->trace_type);
+            $queueId = $this->client($trace)->trace(TracerfyCsv::toCsv($trace->rows), $trace->trace_type, self::fileName($trace));
         } catch (Throwable $e) {
             // Never retried. If Tracerfy timed out it may still have started, so say where to look.
             $reached = ! str_starts_with($e->getMessage(), 'Could not reach');
@@ -154,6 +154,15 @@ final class TracerfyTraces
         ])->save();
 
         return true;
+    }
+
+    /** The file name Tracerfy sees: the Target Area's name, e.g. AMY-MERCER-2612-01.csv. */
+    public static function fileName(TracerfyTrace $trace): string
+    {
+        $name = (string) $trace->area()->withoutGlobalScopes()->value('name');
+        $safe = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '-', $name), '-.');
+
+        return ($safe !== '' ? $safe : 'piu-mail-trace').'.csv';
     }
 
     public static function traceType(): string

@@ -41,11 +41,11 @@ final class TracerfyClient
      * Start a batch trace (SPENDS CREDITS). $csv has the columns piu_parcel_id,
      * address, city, state, zip. Returns Tracerfy's queue id.
      */
-    public function trace(string $csv, string $traceType): string
+    public function trace(string $csv, string $traceType, string $fileName = 'piu-mail-trace.csv'): string
     {
         try {
             $res = $this->http()->timeout(120)
-                ->attach('csv_file', $csv, 'piu-mail-trace.csv', ['Content-Type' => 'text/csv'])
+                ->attach('csv_file', $csv, $fileName, ['Content-Type' => 'text/csv'])
                 ->post($this->url('v1/api/trace/'), [
                     'address_column' => 'address',
                     'city_column' => 'city',
