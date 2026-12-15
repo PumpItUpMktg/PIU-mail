@@ -167,6 +167,33 @@ return [
         'max_wait_hours' => 6,     // then the run stops with a note (the DNC list is never resent)
     ],
 
+    // Text-in opt-in (owner decision 2026-12-15): a neighbor texts PUMP to the
+    // company's toll-free Twilio number printed on the postcard. Twilio calls
+    // POST /webhooks/twilio/sms; the number, sender name, keywords, reply email
+    // and Auth Token are set per company in admin > Tenants. TWILIO_AUTH_TOKEN
+    // only for TWILIO_FALLBACK_TENANT. Twilio itself answers STOP and HELP.
+    'sms' => [
+        'auth_token' => env('TWILIO_AUTH_TOKEN'),
+        // The exact URL set in Twilio, if the app sees another one behind its proxy.
+        'webhook_url' => env('TWILIO_SMS_WEBHOOK_URL'),
+        'keywords' => ['PUMP'],
+        // Sent once to each phone that texts a keyword. :sender is the admin sender name.
+        'confirmation' => env('PIU_SMS_CONFIRMATION', ':sender: You\'re signed up for texts about pump care and offers. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to cancel.'),
+        // Words that stop texts. Twilio's own list (blocked at Twilio too), plus START words that undo it.
+        'stop_words' => ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'],
+        'start_words' => ['START', 'UNSTOP', 'YES'],
+        'help_words' => ['HELP', 'INFO'],
+        // Other wording that asks to stop (FCC 2025: any reasonable way counts). Counts as an opt-out.
+        'stop_phrases' => ['stop texting', 'stop sending', 'stop messaging', 'stop contacting', "don't text", 'dont text', 'do not text',
+            'no more texts', 'remove me', 'take me off', 'unsubscribe', 'opt out', 'leave me alone', 'wrong number'],
+        'joby' => [
+            'source' => env('JOBY_TEXTIN_SOURCE', 'Text-in'),
+            'field' => env('JOBY_FIELD_OK_TO_TEXT', 'ok_to_text'),   // LEAD custom field the owner makes in Joby
+            'yes' => 'Yes',
+            'no' => 'No',
+        ],
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],

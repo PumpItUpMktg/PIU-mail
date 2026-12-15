@@ -11,6 +11,7 @@ use App\Http\Controllers\PostcardDesignController;
 use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
 use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TwilioSmsWebhookController;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +20,12 @@ Route::post('/webhooks/lob', LobWebhookController::class)
     ->withoutMiddleware([ValidateCsrfToken::class])
     ->middleware('throttle:600,1')
     ->name('webhooks.lob');
+
+// Texts to a company's Twilio number (text-in opt-in): no login, signed by Twilio (see TwilioSmsWebhookController).
+Route::post('/webhooks/twilio/sms', TwilioSmsWebhookController::class)
+    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->middleware('throttle:600,1')
+    ->name('webhooks.twilio-sms');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');

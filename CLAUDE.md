@@ -437,6 +437,39 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   its `home_owners` row, and later uploads skip it. The business must stop
   disclosing within 10 business days of a notice.
 
+## Text-in opt-in (owner decision 2026-12-15)
+
+Owner picks: one toll-free Twilio number per company (all locations share it),
+sender "Sump Pump Gurus", SMS terms on sumppumpgurus.com, single opt-in with a
+confirmation text, a phone-only Joby lead when the phone matches no mailed home,
+replies emailed, `ok_to_text` on Joby LEADS only.
+
+- Postcard says "Text PUMP to <number>" (+ the disclosure). Twilio calls
+  `POST /webhooks/twilio/sms` (`TwilioSmsWebhookController`): company = the one
+  whose `tenants.sms_number` was texted; `X-Twilio-Signature` checked with that
+  company's Auth Token (`tenants.twilio_auth_token`, else the secret of an AC…
+  key, else `TWILIO_AUTH_TOKEN` for `TWILIO_FALLBACK_TENANT` only). The raw form
+  body is used (Laravel trims fields). `TWILIO_SMS_WEBHOOK_URL` if the app sees
+  another URL than Twilio signed (http/https is handled).
+- `App\Sms\TextIn`: the whole text = a keyword (`sms_keywords`, blank = PUMP)
+  signs the phone up and answers `piu.sms.confirmation` as TwiML. Stop words
+  (Twilio's list) and stop wording ("stop texting", "remove me"… FCC 2025: any
+  reasonable way) sign off; START/UNSTOP (YES only after a stop) sign back up;
+  HELP/INFO are left to Twilio. Twilio answers its own STOP/HELP/START and
+  blocks texts to stopped phones. Everything is kept word for word in
+  `sms_messages` (unique `message_sid`: a resent webhook is ignored); one
+  `sms_consents` row per company + phone holds the current status and the
+  mailed home matched by traced phone (newest real mailing wins).
+- Replies (and worded stops) are emailed to `sms_forward_email`
+  (`TextInReplyMail`, queued; needs mail set up). Admin > Texts in lists all.
+- `SyncTextInToJoby` (3 tries, not on a 4xx): every Joby lead with that phone
+  (exact-match search, five ways of writing the number) gets `ok_to_text` =
+  Yes/No (lead read first so its other custom fields are kept). Opted in with
+  no lead: a new lead, source "Text-in", the matched home's address, owner name
+  only if approved, mailer fields. Needs a Joby key with `leads:update`.
+- Never stores anything Joby sends about the client (only lead ids).
+- Draft SMS terms/privacy wording for the website: `docs/sms-terms-draft.md`.
+
 ## Automatic Target Areas (owner decision 2026-12-12, "go broad for now")
 - **Which jobs:** a Joby job that is Done, in our service area, matched to a home,
   not hidden, with no Target Area yet, finished on or after the company's
