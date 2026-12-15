@@ -109,7 +109,8 @@ final class NeighborPush
                 .($customer ? " Original customer: {$customer}." : '')
                 .($product ? " Product: {$product}." : ''));
             // Joby takes two phones and one email: the others kept on the review page go in the note.
-            $morePhones = array_values(array_diff(array_column($owner->keptPhones(), 'number'), [$phone, $phone2]));
+            // Do Not Call numbers are never sent to Joby, not even in the note.
+            $morePhones = array_values(array_filter(array_diff(array_column($owner->keptPhones(), 'number'), [$phone, $phone2]), fn ($n) => ! $owner->isDoNotCall($n)));
             $moreEmails = array_values(array_diff($owner->keptEmails(), [$email]));
             $note .= ($morePhones ? ' Other phones: '.implode(', ', $morePhones).'.' : '')
                 .($moreEmails ? ' Other emails: '.implode(', ', $moreEmails).'.' : '');

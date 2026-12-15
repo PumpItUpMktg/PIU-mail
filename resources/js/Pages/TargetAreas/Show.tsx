@@ -26,7 +26,7 @@ type Area = {
     lng: number;
     approver: string | null;
     approved_at: string | null;
-    auto: { job: string | number | null; paid: number; homes: number; trace: string; emails: string } | null;
+    auto: { job: string | number | null; paid: number; homes: number; trace: string; emails: string; phones: string } | null;
 };
 
 type Check = { eligible: number; suppressed: number; recently_mailed: number; county_off?: number; as_of: string };
@@ -263,6 +263,7 @@ export default function Show({ area, homes, seed, can, check, history, basemaps,
                                 </p>
                                 <p>Owner trace: {area.auto.trace}</p>
                                 <p>Email check: {area.auto.emails}</p>
+                                <p>Phone check: {area.auto.phones}</p>
                                 <p className="text-slate-600">
                                     Edit the homes, review owner names, then approve and send. Nothing is mailed by itself.
                                 </p>

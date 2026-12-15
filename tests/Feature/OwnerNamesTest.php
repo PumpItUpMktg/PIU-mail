@@ -5,6 +5,7 @@ use App\Enums\Role;
 use App\Enums\SuppressionReason;
 use App\Jobs\CheckJobyNames;
 use App\Jobs\CheckOwnerEmails;
+use App\Jobs\CheckOwnerPhones;
 use App\Jobs\PollTracerfyTrace;
 use App\Jobs\PushNeighborsToJoby;
 use App\Jobs\SendPostcard;
@@ -25,6 +26,7 @@ use App\Models\TracerfyTrace;
 use App\Models\User;
 use App\Owners\EmailChecks;
 use App\Owners\NameCheck;
+use App\Owners\PhoneChecks;
 use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
 use App\Suppression\SuppressionList;
@@ -871,4 +873,220 @@ test('ZeroBounce key: per company, encrypted, never serialized; the env key serv
     expect($this->tenant->fresh()->zerobounceKey())->toBeNull();
     config(['piu.zerobounce.fallback_tenant' => $this->tenant->slug]);
     expect($this->tenant->fresh()->zerobounceKey())->toBe('zb_ENV');
+});
+
+/**
+ * Tracerfy DNC + Twilio Lookup fakes. $t->dncPending says whether the DNC
+ * queue is still working; $dnc lists number => [national, state, litigator];
+ * $lines number => [type or null for not real, status].
+ *
+ * @param  array<string, array{0: bool, 1: bool, 2: bool}>  $dnc
+ * @param  array<string, array{0: ?string, 1?: string}>  $lines
+ */
+function phoneFakes(array $dnc, array $lines, ?Closure $twilioError = null): void
+{
+    $t = test();
+    $t->dncPending = true;
+    Http::fake([
+        'tracerfy.com/v2/api/dnc/scrub/' => Http::response(['dnc_queue_id' => 77, 'status' => 'pending', 'phones_to_check' => count($dnc)]),
+        'tracerfy.com/v2/api/dnc/queue/77' => fn () => Http::response($t->dncPending
+            ? ['id' => 77, 'pending' => true]
+            : ['id' => 77, 'pending' => false, 'download_url' => 'https://files.tracerfy.example/dnc77.csv', 'phones_checked' => count($dnc)]),
+        'files.tracerfy.example/*' => function () use ($dnc) {
+            $csv = "phone,label,national_dnc,state_dnc,state_dnc_list,litigator,is_clean\n";
+            foreach ($dnc as $n => [$national, $state, $lit]) {
+                $n = (string) $n;
+                $csv .= "({$n[0]}{$n[1]}{$n[2]}) ".substr($n, 3, 3).'-'.substr($n, 6).',,'.($national ? 'True' : 'False').','.($state ? 'True' : 'False')
+                    .','.($state ? 'NJ' : '').','.($lit ? 'True' : 'False').','.(! ($national || $state || $lit) ? 'True' : 'False')."\n";
+            }
+
+            return Http::response($csv);
+        },
+        'lookups.twilio.com/v2/PhoneNumbers/*' => function (Request $r) use ($lines, $twilioError) {
+            $n = substr(urldecode((string) parse_url($r->url(), PHP_URL_PATH)), -10);
+            if ($twilioError !== null && ($err = $twilioError($n, $r['Fields'])) !== null) {
+                return $err;
+            }
+            [$type, $status] = $lines[$n] + [null, 'active'];
+            if ($type === null) {
+                return Http::response(['phone_number' => '+1'.$n, 'valid' => false, 'line_type_intelligence' => null]);
+            }
+
+            return Http::response($r['Fields'] === 'line_status'
+                ? ['phone_number' => '+1'.$n, 'valid' => true, 'line_status' => ['status' => ucfirst($status), 'error_code' => null]]
+                : ['phone_number' => '+1'.$n, 'valid' => true, 'line_type_intelligence' => ['type' => $type, 'carrier_name' => 'Verizon Wireless', 'error_code' => null]]);
+        },
+    ]);
+}
+
+function checkPhonesJob(): ?int
+{
+    return app(PhoneChecks::class)->step(test()->area->fresh());
+}
+
+test('Check phones: DNC first, then Twilio line type on clean numbers and line status on mobiles only; Joby gets the best callable number', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    // a: a disconnected mobile (primary), a landline, a DNC mobile the office picked for Joby, a dropped number.
+    ownerOf($this->a, ['primary_phone' => '9735550101', 'phones' => [
+        ['number' => '9735550101', 'type' => 'Mobile'], ['number' => '9735550102', 'type' => 'Landline'],
+        ['number' => '9735550103', 'type' => 'Mobile'], ['number' => '9735550109', 'type' => 'Mobile'],
+    ], 'dropped' => ['phones' => ['9735550109'], 'emails' => []], 'joby_phone' => '9735550103']);
+    // b: an app number, a number that isn't real, an active mobile, and one checked 10 days ago (skipped).
+    ownerOf($this->b, ['primary_phone' => '9735550104', 'phones' => [
+        ['number' => '9735550104', 'type' => 'Landline'], ['number' => '9735550105', 'type' => 'Landline'],
+        ['number' => '9735550106', 'type' => 'Landline'], ['number' => '9735550107', 'type' => 'Mobile'],
+    ], 'phone_checks' => ['9735550107' => [
+        'dnc' => ['clean' => true, 'checked_at' => now()->subDays(10)->toIso8601String()],
+        'line' => ['valid' => true, 'type' => 'landline', 'checked_at' => now()->subDays(10)->toIso8601String()],
+    ]]]);
+    $owner = fn (Parcel $p) => HomeOwner::withoutGlobalScopes()->where('parcel_id', $p->id)->first();
+
+    $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
+    expect($props['phoneCheck'])->toMatchArray(['to_check' => 6, 'dnc' => 6, 'line' => 6, 'has_tracerfy' => true, 'has_twilio' => true, 'running' => false]);
+
+    phoneFakes(
+        ['9735550101' => [false, false, false], '9735550102' => [false, false, false], '9735550103' => [true, true, false],
+            '9735550104' => [false, false, false], '9735550105' => [false, false, false], '9735550106' => [false, false, false]],
+        ['9735550101' => ['mobile', 'inactive'], '9735550102' => ['landline'], '9735550104' => ['nonFixedVoip'],
+            '9735550105' => [null], '9735550106' => ['mobile', 'active']],
+    );
+    $url = "/target-areas/{$this->area->id}/owners/check-phones";
+    $this->actingAs($this->office)->post($url, ['phones' => 5])->assertSessionHasErrors('phones');
+    $this->actingAs($this->office)->post($url, ['phones' => 6])->assertSessionHas('success');
+    Queue::assertPushed(CheckOwnerPhones::class, 1);
+    Http::assertNothingSent();
+    $this->actingAs($this->office)->post($url, ['phones' => 6])->assertSessionHasErrors('phones'); // already running
+
+    // Step 1: the DNC list goes to Tracerfy once, with only the kept numbers not checked recently.
+    expect(checkPhonesJob())->toBe(60);
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/v2/api/dnc/scrub/') && $r->hasHeader('Authorization', 'Bearer tf_SECRET_KEY')
+        && $r['phones'] === ['9735550101', '9735550102', '9735550103', '9735550104', '9735550105', '9735550106']);
+
+    // Still working: look again later, send nothing new.
+    expect(checkPhonesJob())->toBe(60);
+    Http::assertSentCount(2);
+    expect(PhoneChecks::status($this->area))->toMatchArray(['state' => 'dnc', 'dnc_sent' => 6]);
+
+    // Done: results saved, then Twilio for the 5 clean numbers, line status for the 2 mobiles.
+    $this->dncPending = false;
+    expect(checkPhonesJob())->toBeNull();
+    $twilio = Http::recorded(fn (Request $r) => str_contains($r->url(), 'lookups.twilio.com'));
+    $calls = $twilio->map(fn ($x) => substr(urldecode((string) parse_url($x[0]->url(), PHP_URL_PATH)), -10).':'.$x[0]['Fields'])->values()->all();
+    expect($calls)->toBe([
+        '9735550101:line_type_intelligence', '9735550101:line_status', '9735550102:line_type_intelligence',
+        '9735550104:line_type_intelligence', '9735550105:line_type_intelligence', '9735550106:line_type_intelligence', '9735550106:line_status',
+    ])->and($twilio->every(fn ($x) => $x[0]->hasHeader('Authorization', 'Basic '.base64_encode('SK_TEST:tw_SECRET_VALUE'))))->toBeTrue();
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '9735550103') && str_contains($r->url(), 'twilio'));
+
+    $a = $owner($this->a);
+    $b = $owner($this->b);
+    expect($a->isDoNotCall('9735550103'))->toBeTrue()
+        ->and($a->phoneCheck('9735550103')['dnc'])->toMatchArray(['national' => true, 'state' => true, 'states' => 'NJ', 'litigator' => false, 'clean' => false])
+        ->and($a->dropped['phones'])->toBe(['9735550109', '9735550101'])           // disconnected mobile set aside
+        ->and($a->jobyPhone())->toBe('9735550102')                                // DNC pick ignored; the landline is left
+        ->and($a->jobyPhone2())->toBeNull()
+        ->and($b->dropped['phones'])->toBe(['9735550105'])                        // not a real number
+        ->and($b->phoneCheck('9735550106'))->toMatchArray(['line' => ['valid' => true, 'type' => 'mobile', 'carrier' => 'Verizon Wireless', 'checked_at' => now()->toIso8601String()]])
+        ->and($b->jobyPhone())->toBe('9735550106')                                // active mobile first
+        ->and($b->jobyPhone2())->toBe('9735550107')                               // then the landline, before the app number
+        ->and(PhoneChecks::status($this->area))->toMatchArray(['state' => 'done', 'dnc_checked' => 6, 'do_not_call' => 1,
+            'lines_checked' => 5, 'statuses_checked' => 2, 'set_aside' => 2, 'error' => null]);
+
+    // The page shows the tags, keeps the DNC number off Joby, and offers nothing more to check.
+    $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
+    $phones = collect($props['homes'])->firstWhere('parcel_id', $this->a->id)['detail']['phones'];
+    expect(collect($phones)->firstWhere('number', '9735550103'))->toMatchArray(['do_not_call' => true, 'tags' => [['label' => 'Do not call: national list, state list (NJ)', 'tone' => 'bad']]])
+        ->and(collect($phones)->firstWhere('number', '9735550101')['tags'])->toBe([['label' => 'Not on DNC', 'tone' => 'good'],
+            ['label' => 'Mobile · Verizon Wireless', 'tone' => 'good'], ['label' => 'Disconnected', 'tone' => 'bad']])
+        ->and($props['phoneCheck']['to_check'])->toBe(0);
+
+    // After 31 days DNC is due again for every kept number (a number can come off the list); line type lasts 90 days,
+    // so only the DNC number, never looked up, would get one, and only if it comes back clean.
+    CarbonImmutable::setTestNow(now()->addDays(32));
+    $plan = app(PhoneChecks::class)->plan($this->area->fresh());
+    expect($plan['dnc'])->toBe(5)->and($plan['line'])->toBe(1)->and($plan['count'])->toBe(5);
+});
+
+test('Check phones: the DNC note and Joby lead never carry a do-not-call number', function () {
+    $o = ownerOf($this->a, ['phones' => [['number' => '9735550101', 'type' => 'Mobile'], ['number' => '9735550102', 'type' => 'Mobile'],
+        ['number' => '9735550103', 'type' => 'Landline']],
+        'phone_checks' => ['9735550101' => ['dnc' => ['clean' => false, 'litigator' => true, 'checked_at' => now()->toIso8601String()]]],
+        'joby_phone' => '9735550101', 'joby_phone_2' => '9735550101']);
+    expect($o->jobyPhone())->toBe('9735550102')->and($o->jobyPhone2())->toBe('9735550103');
+});
+
+test('Check phones: a Tracerfy error stops the run before Twilio, is never retried and never shows the key', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    ownerOf($this->a);
+    Http::fake(['tracerfy.com/*' => Http::response(['detail' => 'Insufficient credits for tf_SECRET_KEY_LONG_ENOUGH_TO_HIDE'], 402)]);
+    app(PhoneChecks::class)->start($this->area, 1);
+
+    expect(checkPhonesJob())->toBeNull();
+    Http::assertSentCount(1);
+    $s = PhoneChecks::status($this->area);
+    expect($s['state'])->toBe('done')->and($s['error'])->toContain('Not enough Tracerfy credits')->not->toContain('tf_SECRET_KEY')
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first()->phone_checks)->toBeNull();
+    expect(checkPhonesJob())->toBeNull();
+    Http::assertSentCount(1);
+});
+
+test('Check phones: a run that died while sending the DNC list never sends it again', function () {
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    ownerOf($this->a);
+    Http::fake();
+    $this->area->forceFill(['phone_check' => ['state' => 'sending', 'count' => 1, 'at' => now()->toIso8601String()]])->save();
+
+    expect(checkPhonesJob())->toBeNull();
+    Http::assertNothingSent();
+    expect(PhoneChecks::status($this->area)['error'])->toContain('may have been sent');
+});
+
+test('Check phones: a Twilio error keeps what was saved, stops, and never shows the secret', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    ownerOf($this->a, ['phones' => [['number' => '9735550101', 'type' => 'Landline'], ['number' => '9735550102', 'type' => 'Landline']]]);
+    ownerOf($this->b, ['phones' => [['number' => '9735550103', 'type' => 'Landline']]]);
+    phoneFakes(['9735550101' => [false, false, false], '9735550102' => [false, false, false], '9735550103' => [false, false, false]],
+        ['9735550101' => ['landline'], '9735550103' => ['landline']],
+        fn (string $n) => $n === '9735550102' ? Http::response(['message' => 'Authenticate tw_SECRET_VALUE_THAT_IS_LONG', 'status' => 401], 401) : null);
+    $this->dncPending = false;
+    app(PhoneChecks::class)->start($this->area, 3);
+
+    checkPhonesJob();
+    checkPhonesJob();
+    $s = PhoneChecks::status($this->area);
+    expect($s['error'])->toContain('Twilio did not accept the API key and secret')->not->toContain('tw_SECRET')
+        ->and($s['lines_checked'])->toBe(1)
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first()->phoneCheck('9735550101')['line']['type'])->toBe('landline')
+        ->and(HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->b->id)->first()->phoneCheck('9735550103'))->toMatchArray(['dnc' => ['national' => false, 'state' => false, 'states' => null, 'litigator' => false, 'clean' => true, 'checked_at' => now()->toIso8601String()]]);
+    Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '9735550103') && str_contains($r->url(), 'twilio'));
+
+    // A new press checks only what's left (102 and 103's line type); DNC is not sent again.
+    expect(app(PhoneChecks::class)->plan($this->area->fresh()))->toMatchArray(['count' => 2, 'dnc' => 0, 'line' => 2]);
+});
+
+test('Check phones: needs both keys; the Twilio fallback env key is for one company only', function () {
+    ownerOf($this->a);
+    expect(fn () => app(PhoneChecks::class)->start($this->area, 1))->toThrow(InvalidArgumentException::class, 'No Tracerfy API key');
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY']);
+    expect(fn () => app(PhoneChecks::class)->start($this->area, 1))->toThrow(InvalidArgumentException::class, 'No Twilio API key');
+
+    config(['piu.phone_checks.twilio_key' => 'SK_ENV', 'piu.phone_checks.twilio_secret' => 'env_secret', 'piu.phone_checks.fallback_tenant' => 'someone-else']);
+    expect($this->tenant->fresh()->twilioCredentials())->toBeNull();
+    config(['piu.phone_checks.fallback_tenant' => $this->tenant->slug]);
+    expect($this->tenant->fresh()->twilioCredentials())->toBe(['SK_ENV', 'env_secret'])
+        ->and($this->tenant->fresh()->toArray())->not->toHaveKey('twilio_api_secret');
+});
+
+test('Check phones: the DNC file is read whatever way Tracerfy writes yes and no', function () {
+    $r = PhoneChecks::parseDnc("\u{FEFF}phone,label,national_dnc,state_dnc,state_dnc_list,litigator,is_clean\n"
+        ."9735550101,,1,0,,0,0\n+1 (973) 555-0102,x,no,no,,no,yes\n973.555.0103,,,,,y,\nbad,,,,,,\n9735550104,,false,false,,false,true\n");
+    expect(array_map('strval', array_keys($r)))->toBe(['9735550101', '9735550102', '9735550103', '9735550104'])
+        ->and($r['9735550101']['clean'])->toBeFalse()->and($r['9735550101']['national'])->toBeTrue()
+        ->and($r['9735550102']['clean'])->toBeTrue()
+        ->and($r['9735550103'])->toMatchArray(['litigator' => true, 'clean' => false])
+        ->and($r['9735550104']['clean'])->toBeTrue();
 });

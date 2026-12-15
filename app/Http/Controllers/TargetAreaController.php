@@ -482,6 +482,7 @@ class TargetAreaController extends Controller
             'homes' => (int) ($steps['homes'] ?? 0),
             'trace' => $line($steps['trace'] ?? null, 'Tracing '.($steps['trace']['homes'] ?? '').' homes with Tracerfy…', 'Done.'),
             'emails' => $line($steps['emails'] ?? null, 'Checking '.($steps['emails']['count'] ?? '').' emails with ZeroBounce (results on Review owner names).', 'Done.'),
+            'phones' => $line($steps['phones'] ?? null, 'Checking '.($steps['phones']['count'] ?? '').' phones: Do Not Call, then line type (results on Review owner names).', 'Done.'),
         ];
     }
 }

@@ -21,7 +21,7 @@ type Detail = {
     last_name: string;
     second_first_name: string;
     second_last_name: string;
-    phones: { number: string; type: string; keep: boolean }[];
+    phones: { number: string; type: string; keep: boolean; do_not_call?: boolean; tags?: Tag[] }[];
     emails: { email: string; keep: boolean; check: Check | null }[];
     joby_phone: string | null;
     joby_phone_2: string | null;
@@ -31,6 +31,8 @@ type Detail = {
 
 type Check = { status: string; label: string; tone: 'good' | 'maybe' | 'bad' };
 
+type Tag = { label: string; tone: Check['tone'] };
+
 type EmailCheck = {
     to_check: number;
     has_key: boolean;
@@ -38,11 +40,37 @@ type EmailCheck = {
     last: { state: string; count?: number; checked?: number; set_aside?: number; error?: string | null; at?: string } | null;
 };
 
+type PhoneCheck = {
+    to_check: number;
+    dnc: number;
+    line: number;
+    status: number;
+    cents: number;
+    has_tracerfy: boolean;
+    has_twilio: boolean;
+    dnc_recheck_days: number;
+    recheck_days: number;
+    running: boolean;
+    last: {
+        state: string;
+        count?: number;
+        dnc_sent?: number;
+        dnc_checked?: number;
+        do_not_call?: number;
+        lines_checked?: number;
+        statuses_checked?: number;
+        set_aside?: number;
+        error?: string | null;
+        at?: string;
+    } | null;
+};
+
 type Props = {
     area: { id: string; name: string };
     homes: Row[];
     canReview: boolean;
     emailCheck: EmailCheck | null;
+    phoneCheck: PhoneCheck | null;
 };
 
 const TONE: Record<Check['tone'], string> = {
@@ -63,7 +91,7 @@ const STATUS: Record<Row['status'], string> = {
  * into Joby; unticked ones mail as "Current Resident". A home the owner doesn't
  * live in starts unticked.
  */
-export default function Owners({ area, homes, canReview, emailCheck }: Props) {
+export default function Owners({ area, homes, canReview, emailCheck, phoneCheck }: Props) {
     const named = homes.filter((h) => h.status !== 'not_found');
     const start = () => new Set(named.filter((h) => h.status === 'approved' || (h.status === 'pending' && h.owner_occupied)).map((h) => h.parcel_id));
     const [ticked, setTicked] = useState<Set<string>>(start);
@@ -126,6 +154,7 @@ export default function Owners({ area, homes, canReview, emailCheck }: Props) {
                     </div>
                 )}
                 {emailCheck && <CheckEmails areaId={area.id} check={emailCheck} />}
+                {phoneCheck && <CheckPhones areaId={area.id} check={phoneCheck} />}
                 {!canReview && <p className="text-sm text-slate-500">Approve the Target Area first to review its owner names.</p>}
 
                 <div className="overflow-x-auto rounded border border-slate-200 bg-white">
@@ -307,6 +336,101 @@ function CheckEmails({ areaId, check }: { areaId: string; check: EmailCheck }) {
     );
 }
 
+/**
+ * "Check phones": Tracerfy's Do Not Call check first (2 cents a phone), then
+ * Twilio line type on the numbers that passed (0.8 cents) and line status on
+ * the mobiles (0.7 cents). Do-not-call numbers never go to Joby; numbers that
+ * aren't real or are disconnected are set aside (tick them back on Edit).
+ */
+function CheckPhones({ areaId, check }: { areaId: string; check: PhoneCheck }) {
+    const { errors } = usePage<{ errors: Record<string, string> }>().props;
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const last = check.last;
+    const money = (cents: number) => '$' + (cents / 100).toFixed(2);
+
+    function confirm() {
+        setBusy(true);
+        router.post(
+            '/target-areas/' + areaId + '/owners/check-phones',
+            { phones: check.to_check },
+            { preserveScroll: true, onFinish: () => (setBusy(false), setOpen(false)) },
+        );
+    }
+
+    if (!check.has_tracerfy || !check.has_twilio) {
+        const missing = [!check.has_tracerfy && 'a Tracerfy API key', !check.has_twilio && 'a Twilio API key and secret'].filter(Boolean).join(' and ');
+        return <p className="text-sm text-slate-500">To check phones, save {missing} in admin &gt; Tenants.</p>;
+    }
+    const waitingOnDnc = ['queued', 'sending', 'dnc'].includes(last?.state ?? '');
+    const progress = waitingOnDnc
+        ? 'Checking ' + (last?.count ?? '') + ' phones against Do Not Call lists with Tracerfy… this usually takes a few minutes; refresh to see.'
+        : 'Checking line types with Twilio… refresh in a minute.';
+
+    return (
+        <div className="space-y-1.5 rounded border border-slate-200 bg-white p-3 text-sm">
+            {!open ? (
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setOpen(true)}
+                        disabled={check.running || check.to_check === 0}
+                        className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+                    >
+                        Check phones
+                    </button>
+                    <span className="text-slate-600">
+                        {check.running
+                            ? progress
+                            : check.to_check === 0
+                              ? 'Every kept phone here was checked recently.'
+                              : check.to_check + ' kept ' + (check.to_check === 1 ? 'phone' : 'phones') + ' to check.'}
+                    </span>
+                </div>
+            ) : (
+                <div className="space-y-1.5 rounded border border-slate-300 bg-slate-50 p-2.5">
+                    <p className="font-medium text-slate-900">Check {check.to_check} phones?</p>
+                    <ul className="list-disc pl-5 text-slate-700">
+                        {check.dnc > 0 && (
+                            <li>
+                                Do Not Call with Tracerfy: {check.dnc} phones, {check.dnc} credits (about {money(check.dnc * 2)}).
+                            </li>
+                        )}
+                        {check.line > 0 && <li>Line type with Twilio: up to {check.line} numbers that pass, 0.8 cents each.</li>}
+                        {check.status > 0 && <li>Line status with Twilio: up to {check.status} mobiles, 0.7 cents each.</li>}
+                    </ul>
+                    <p className="text-slate-700">At most about {money(check.cents)} in all.</p>
+                    <p className="text-slate-600">
+                        Do-not-call numbers stay listed but never go to Joby. Numbers that aren't real or are disconnected are set aside; you can tick
+                        one back on Edit. Do Not Call is checked again after {check.dnc_recheck_days} days, line type after {check.recheck_days}.
+                    </p>
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={confirm}
+                            disabled={busy}
+                            className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50"
+                        >
+                            {busy ? 'Sending…' : 'Confirm: check ' + check.to_check + ' phones'}
+                        </button>
+                        <button type="button" onClick={() => setOpen(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            )}
+            {last?.state === 'done' && (last.count ?? 0) > 0 && (
+                <p className="text-slate-600">
+                    Last check: {last.dnc_checked ?? 0} checked for Do Not Call, {last.do_not_call ?? 0} do not call, {last.lines_checked ?? 0} line
+                    types, {last.statuses_checked ?? 0} mobile statuses, {last.set_aside ?? 0} set aside.
+                </p>
+            )}
+            {last?.state === 'done' && last.error && <p className="text-red-700">The last check stopped: {last.error}</p>}
+            {errors.phones && <p className="text-red-700">{errors.phones}</p>}
+        </div>
+    );
+}
+
 function addressee(first: string, last: string, first2: string, last2: string): string {
     const t = (v: string) => v.trim();
     const one = [t(first), t(last)].filter(Boolean).join(' ');
@@ -427,11 +551,16 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
                             />
                             <span className={p.keep ? '' : 'text-slate-400 line-through'}>{fmt(p.number)}</span>
                             <span className="text-xs text-slate-500">{p.type}</span>
+                            {(p.tags ?? []).map((t) => (
+                                <span key={t.label} className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${TONE[t.tone]}`}>
+                                    {t.label}
+                                </span>
+                            ))}
                             <label className="ml-auto flex items-center gap-1 text-xs">
                                 <input
                                     type="radio"
                                     name={`jp-${home.parcel_id}`}
-                                    disabled={!p.keep}
+                                    disabled={!p.keep || p.do_not_call}
                                     checked={jobyPhone === p.number}
                                     onChange={() => {
                                         setJobyPhone(p.number);
@@ -444,7 +573,7 @@ function EditOwner({ areaId, home, detail, onDone }: { areaId: string; home: Row
                                 <input
                                     type="radio"
                                     name={`jp2-${home.parcel_id}`}
-                                    disabled={!p.keep || jobyPhone === p.number}
+                                    disabled={!p.keep || p.do_not_call || jobyPhone === p.number}
                                     checked={jobyPhone2 === p.number}
                                     onChange={() => setJobyPhone2(p.number)}
                                 />

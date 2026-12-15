@@ -29,7 +29,7 @@ class HomeOwner extends Model
 
     protected function casts(): array
     {
-        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array', 'email_checks' => 'array'];
+        return ['phones' => 'array', 'emails' => 'array', 'traced_at' => 'datetime', 'joby_pushed_at' => 'datetime', 'reviewed_at' => 'datetime', 'edited_at' => 'datetime', 'dropped' => 'array', 'email_checks' => 'array', 'phone_checks' => 'array'];
     }
 
     public function isApproved(): bool
@@ -53,45 +53,98 @@ class HomeOwner extends Model
         return array_values(array_filter((array) $this->emails, fn ($e) => ! in_array($e, $drop, true)));
     }
 
-    /** The phone for the Joby lead: the one a person chose, else the first mobile, else Tracerfy's primary, else the first kept. */
+    /**
+     * The phone for the Joby lead: the one a person chose, else the best kept
+     * number by phoneRank() (active mobile, mobile, home VoIP, landline, app
+     * number), Tracerfy's primary first within a rank. A number on a Do Not
+     * Call list or flagged as a litigator never goes to Joby, even if picked.
+     */
     public function jobyPhone(): ?string
     {
-        $kept = $this->keptPhones();
-        $numbers = array_column($kept, 'number');
-        if ($this->joby_phone !== null && in_array($this->joby_phone, $numbers, true)) {
-            return $this->joby_phone;
-        }
-        foreach ($kept as $p) {
-            if (str_contains(strtolower((string) ($p['type'] ?? '')), 'mobile')) {
-                return $p['number'];
-            }
-        }
-        if ($this->primary_phone !== null && in_array($this->primary_phone, $numbers, true)) {
-            return $this->primary_phone;
-        }
-
-        return $numbers[0] ?? null;
+        return $this->bestPhones($this->joby_phone)[0] ?? null;
     }
 
-    /**
-     * Joby's second phone: the one a person chose (kept and not the first), else
-     * the next kept mobile, else the next kept number.
-     */
+    /** Joby's second phone: the person's pick if it is kept, callable and not the first, else the next best. */
     public function jobyPhone2(): ?string
     {
         $first = $this->jobyPhone();
-        $others = array_values(array_filter($this->keptPhones(), fn ($p) => $p['number'] !== $first));
-        $numbers = array_column($others, 'number');
-        if ($this->joby_phone_2 !== null && in_array($this->joby_phone_2, $numbers, true)) {
-            return $this->joby_phone_2;
-        }
-        foreach ($others as $p) {
-            if (str_contains(strtolower((string) ($p['type'] ?? '')), 'mobile')) {
-                return $p['number'];
+        $pick = $this->joby_phone_2 !== $first ? $this->joby_phone_2 : null;
+        $rest = array_values(array_filter($this->bestPhones($pick), fn ($n) => $n !== $first));
+
+        return $rest[0] ?? null;
+    }
+
+    /**
+     * Kept numbers that may be called, best first, with $pick (when kept and
+     * callable) at the front.
+     *
+     * @return list<string>
+     */
+    private function bestPhones(?string $pick): array
+    {
+        $ranked = [];
+        foreach ($this->keptPhones() as $i => $p) {
+            $n = (string) $p['number'];
+            if ($this->isDoNotCall($n)) {
+                continue;
             }
+            $ranked[] = [$n === $pick ? -1 : $this->phoneRank($n), $n === $this->primary_phone ? 0 : 1, $i, $n];
+        }
+        sort($ranked);
+
+        return array_column($ranked, 3);
+    }
+
+    /**
+     * The checks on one number: dnc {national, state, states, litigator,
+     * clean, checked_at}, line {valid, type, carrier, checked_at}, status
+     * {status, checked_at}; each part only once it has run.
+     *
+     * @return array{dnc?: array<string, mixed>, line?: array<string, mixed>, status?: array<string, mixed>}|null
+     */
+    public function phoneCheck(string $number): ?array
+    {
+        $c = ((array) $this->phone_checks)[$number] ?? null;
+
+        return is_array($c) ? $c : null;
+    }
+
+    /** On a federal or state Do Not Call list, or a known litigator: never sent to Joby. */
+    public function isDoNotCall(string $number): bool
+    {
+        $dnc = $this->phoneCheck($number)['dnc'] ?? null;
+
+        return is_array($dnc) && ($dnc['clean'] ?? true) === false;
+    }
+
+    /**
+     * Lower is better: active mobile 0, other mobile 1, home VoIP 2, landline
+     * 3, app number (non-fixed VoIP) 4, anything else 5. A number Twilio hasn't
+     * typed yet goes by Tracerfy's type (mobile 1, else 3).
+     */
+    public function phoneRank(string $number): int
+    {
+        $c = $this->phoneCheck($number);
+        $type = $c['line']['type'] ?? null;
+        if ($type === null) {
+            foreach ((array) $this->phones as $p) {
+                if (($p['number'] ?? null) === $number) {
+                    $t = strtolower((string) ($p['type'] ?? ''));
+
+                    return str_contains($t, 'mobile') || str_contains($t, 'wireless') ? 1 : 3;
+                }
+            }
+
+            return 3;
         }
 
-        return $numbers[0] ?? null;
+        return match ($type) {
+            'mobile' => in_array($c['status']['status'] ?? null, ['active', 'reachable'], true) ? 0 : 1,
+            'fixedVoip' => 2,
+            'landline' => 3,
+            'nonFixedVoip' => 4,
+            default => 5,
+        };
     }
 
     /** The email for the Joby lead: the one a person chose, else the first kept. */

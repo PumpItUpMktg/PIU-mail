@@ -11,8 +11,9 @@ use Throwable;
 /**
  * Tracerfy's API (https://tracerfy.com, Bearer key), owner decision 2026-12-12.
  *
- * trace() SPENDS CREDITS: it runs only from a "Trace owners" press, through
- * SubmitTracerfyTrace, and is never retried (a retry could charge twice).
+ * trace() and dncScrub() SPEND CREDITS: they run only from a "Trace owners" or
+ * "Check phones" press (or an automatic Target Area), through SubmitTracerfyTrace
+ * or CheckOwnerPhones, and are never retried (a retry could charge twice).
  * Everything else only reads. Errors carry the HTTP status and Tracerfy's
  * message only, never the key.
  */
@@ -91,6 +92,47 @@ final class TracerfyClient
         }
 
         return null;
+    }
+
+    /**
+     * Start a DNC scrub of 10-digit phones (SPENDS CREDITS, 1 per phone):
+     * federal and state Do Not Call lists and known litigators. Returns
+     * Tracerfy's DNC queue id. Runs only from a "Check phones" press, through
+     * CheckOwnerPhones, and is never retried.
+     *
+     * @param  list<string>  $phones
+     */
+    public function dncScrub(array $phones): string
+    {
+        try {
+            $res = $this->http()->timeout(120)->post($this->url('v2/api/dnc/scrub/'), ['phones' => array_values($phones)]);
+        } catch (Throwable $e) {
+            throw new RuntimeException('Could not reach Tracerfy ('.class_basename($e).').');
+        }
+        $id = $this->checked($res)->json('dnc_queue_id') ?? $res->json('queue_id') ?? $res->json('id');
+        if ($id === null || $id === '') {
+            throw new RuntimeException('Tracerfy did not return a DNC queue id.');
+        }
+
+        return (string) $id;
+    }
+
+    /**
+     * One DNC scrub's state. Reads only.
+     *
+     * @return array{pending: bool, download_url: ?string, phones_checked: ?int, phones_clean: ?int, credits_deducted: ?int}
+     */
+    public function dncQueue(string $queueId): array
+    {
+        $q = (array) $this->checked($this->http()->get($this->url('v2/api/dnc/queue/'.rawurlencode($queueId))))->json();
+
+        return [
+            'pending' => (bool) ($q['pending'] ?? true),
+            'download_url' => filled($q['download_url'] ?? null) ? (string) $q['download_url'] : null,
+            'phones_checked' => isset($q['phones_checked']) ? (int) $q['phones_checked'] : null,
+            'phones_clean' => isset($q['phones_clean']) ? (int) $q['phones_clean'] : null,
+            'credits_deducted' => isset($q['credits_deducted']) ? (int) $q['credits_deducted'] : null,
+        ];
     }
 
     /** The results CSV (every row sent, misses with empty columns). The link is Tracerfy's own; the key is not sent to it. */

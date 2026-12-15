@@ -8,6 +8,7 @@ use App\Models\Parcel;
 use App\Models\TargetArea;
 use App\Models\Tenant;
 use App\Owners\EmailChecks;
+use App\Owners\PhoneChecks;
 use App\Owners\TracerfyCsv;
 use App\Owners\ZeroBounceClient;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +25,7 @@ use Inertia\Response;
  */
 class OwnerReviewController extends Controller
 {
-    public function show(Request $request, TracerfyCsv $csv, EmailChecks $checks, string $id): Response
+    public function show(Request $request, TracerfyCsv $csv, EmailChecks $checks, PhoneChecks $phoneChecks, string $id): Response
     {
         $area = TargetArea::findOrFail($id);
         Gate::authorize('view', $area);
@@ -53,7 +54,8 @@ class OwnerReviewController extends Controller
                     'second_first_name' => (string) $o->second_first_name,
                     'second_last_name' => (string) $o->second_last_name,
                     'phones' => array_map(fn ($p) => ['number' => $p['number'], 'type' => (string) ($p['type'] ?? ''),
-                        'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true)], (array) $o->phones),
+                        'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true),
+                        'do_not_call' => $o->isDoNotCall($p['number']), 'tags' => self::phoneTags($o->phoneCheck($p['number']))], (array) $o->phones),
                     'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true),
                         'check' => self::checkLabel($o->emailCheck($e))], (array) $o->emails),
                     'joby_phone' => $o->jobyPhone(),
@@ -76,6 +78,21 @@ class OwnerReviewController extends Controller
                 'recheck_days' => (int) config('piu.zerobounce.recheck_days'),
                 'last' => EmailChecks::status($area) ?: null,
             ] : null,
+            'phoneCheck' => $request->user()->can('owners', $area) ? (function () use ($area, $phoneChecks) {
+                $plan = $phoneChecks->plan($area);
+                $tenant = Tenant::query()->find($area->tenant_id);
+
+                return [
+                    'to_check' => $plan['count'], 'dnc' => $plan['dnc'], 'line' => $plan['line'], 'status' => $plan['status'],
+                    'cents' => $plan['cents'],
+                    'has_tracerfy' => $tenant?->tracerfyKey() !== null,
+                    'has_twilio' => $tenant?->twilioCredentials() !== null,
+                    'dnc_recheck_days' => (int) config('piu.phone_checks.dnc_recheck_days'),
+                    'recheck_days' => (int) config('piu.phone_checks.recheck_days'),
+                    'running' => PhoneChecks::running($area),
+                    'last' => PhoneChecks::status($area) ?: null,
+                ];
+            })() : null,
         ]);
     }
 
@@ -108,6 +125,72 @@ class OwnerReviewController extends Controller
         }
 
         return back()->with('success', "Checking {$n} ".($n === 1 ? 'email' : 'emails').' with ZeroBounce. Refresh in a minute or two to see the results.');
+    }
+
+    /** Office pressed Confirm on "Check phones". $phones is the count the confirm box showed. SPENDS CREDITS AND MONEY (in the job). */
+    public function checkPhones(Request $request, PhoneChecks $checks, string $id): RedirectResponse
+    {
+        $area = TargetArea::findOrFail($id);
+        Gate::authorize('owners', $area);
+        $data = $request->validate(['phones' => ['required', 'integer', 'min:1']]);
+        try {
+            $n = $checks->start($area, (int) $data['phones']);
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['phones' => $e->getMessage()]);
+        }
+
+        return back()->with('success', "Checking {$n} ".($n === 1 ? 'phone' : 'phones').' (Do Not Call first, then line type). Tracerfy usually takes a few minutes; refresh to see the results.');
+    }
+
+    /**
+     * Tags for one phone on Review owner names.
+     *
+     * @param  array<string, mixed>|null  $c
+     * @return list<array{label: string, tone: string}>
+     */
+    private static function phoneTags(?array $c): array
+    {
+        if ($c === null) {
+            return [];
+        }
+        $tags = [];
+        if (is_array($c['dnc'] ?? null)) {
+            $d = $c['dnc'];
+            if (($d['clean'] ?? true) === false) {
+                $why = array_filter([
+                    ($d['national'] ?? false) ? 'national list' : null,
+                    ($d['state'] ?? false) ? 'state list'.(filled($d['states'] ?? null) ? ' ('.$d['states'].')' : '') : null,
+                    ($d['litigator'] ?? false) ? 'known litigator' : null,
+                ]);
+                $tags[] = ['label' => 'Do not call'.($why ? ': '.implode(', ', $why) : ''), 'tone' => 'bad'];
+            } else {
+                $tags[] = ['label' => 'Not on DNC', 'tone' => 'good'];
+            }
+        }
+        if (is_array($c['line'] ?? null)) {
+            $l = $c['line'];
+            if (($l['valid'] ?? true) === false) {
+                $tags[] = ['label' => 'Not a working number', 'tone' => 'bad'];
+            } else {
+                $type = match ($l['type'] ?? null) {
+                    'mobile' => 'Mobile', 'landline' => 'Landline', 'fixedVoip' => 'Home VoIP', 'nonFixedVoip' => 'App number (VoIP)',
+                    'tollFree' => 'Toll-free', 'personal' => 'Personal number', 'pager' => 'Pager', 'voicemail' => 'Voicemail only',
+                    null => 'Type unknown', default => ucfirst((string) $l['type']),
+                };
+                $carrier = filled($l['carrier'] ?? null) ? ' · '.$l['carrier'] : '';
+                $tags[] = ['label' => $type.$carrier, 'tone' => in_array($l['type'] ?? null, ['mobile', 'landline', 'fixedVoip'], true) ? 'good' : 'maybe'];
+            }
+        }
+        if (is_array($c['status'] ?? null)) {
+            $tags[] = match ($c['status']['status'] ?? 'unknown') {
+                'active', 'reachable' => ['label' => 'Active', 'tone' => 'good'],
+                'inactive' => ['label' => 'Disconnected', 'tone' => 'bad'],
+                'unreachable' => ['label' => 'Unreachable now', 'tone' => 'maybe'],
+                default => ['label' => 'Status unknown', 'tone' => 'maybe'],
+            };
+        }
+
+        return $tags;
     }
 
     /** @param  array<string, mixed>|null  $c */

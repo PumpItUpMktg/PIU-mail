@@ -370,6 +370,29 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   per company in admin > Tenants (encrypted); `ZEROBOUNCE_API_KEY` only for
   `ZEROBOUNCE_FALLBACK_TENANT` (default: the Joby fallback tenant). Last run
   state is in the cache (`zerobounce:area:{id}`), not the database.
+- **Phone check (owner decision 2026-12-15):** "Check phones" on Review owner
+  names (`App\Owners\PhoneChecks`, job `CheckOwnerPhones`, tries 1). Order:
+  (1) Tracerfy DNC scrub `POST /v2/api/dnc/scrub/` {phones} (1 credit = 2 cents
+  each; federal + state DNC + known litigators), then `GET /v2/api/dnc/queue/{id}`
+  until not pending, then the results CSV (phone, national_dnc, state_dnc,
+  state_dnc_list, litigator, is_clean); (2) Twilio Lookup v2 line type
+  (`Fields=line_type_intelligence`, 0.8 cents) on the DNC-clean numbers only;
+  (3) line status (`Fields=line_status`, 0.7 cents, beta) on mobiles only.
+  Rechecks: DNC after `PIU_DNC_RECHECK_DAYS` (31), line type/status after
+  `PIU_PHONE_RECHECK_DAYS` (90). Results in `home_owners.phone_checks`
+  {number: {dnc, line, status}}; run state in `target_areas.phone_check`
+  (queued > sending > dnc > lines > done). The state is saved before the DNC
+  list is sent, so it is never sent twice; a Twilio error stops the run and
+  keeps what was saved. Not a real number (Twilio `valid` false) or a mobile
+  with status inactive is added to `dropped.phones` (tick back on Edit).
+  DNC/litigator numbers stay listed with a "Do not call" tag but NEVER go to
+  Joby (not as phone, second phone or in the note), even if picked.
+  `jobyPhone()`/`jobyPhone2()`: the pick, else `phoneRank()` = active mobile,
+  mobile, home VoIP (fixedVoip), landline, app number (nonFixedVoip), other;
+  unchecked numbers rank by Tracerfy's type; primary first within a rank.
+  Twilio key: API key SID + secret (or Account SID + Auth Token) per company in
+  admin > Tenants (encrypted); `TWILIO_API_KEY`/`TWILIO_API_SECRET` only for
+  `TWILIO_FALLBACK_TENANT`. Both the Tracerfy and Twilio keys are needed to start.
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).
@@ -419,7 +442,9 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   or no location: nothing is made, the reason goes in `auto_area_note`.
 - **Then (PrepareAutoTargetArea):** starts a Tracerfy trace of the homes the
   confirm press would send (waits while another trace runs, gives up after
-  `max_wait_hours` 12), then a ZeroBounce check of the kept emails. Spending
+  `max_wait_hours` 12), then a ZeroBounce check of the kept emails, then (once
+  the email check has finished, since both save the same owners) the phone
+  check (Tracerfy DNC, then Twilio). Spending
   steps are started once and never retried; a step that can't run (no key,
   practice mode, nothing to send) is noted on the area for Office to run by hand.
 - **Office:** the `owners` policy lets Office trace, check emails and review names

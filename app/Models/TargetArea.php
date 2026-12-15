@@ -31,6 +31,7 @@ class TargetArea extends Model
             'seed_type' => SeedType::class,
             'criteria' => 'array',
             'auto_steps' => 'array',
+            'phone_check' => 'array',
             'seq' => 'integer',
             'frequency_cap_days' => 'integer',
             'approved_at' => 'datetime',
