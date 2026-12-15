@@ -54,6 +54,9 @@ final class LobClient
             'state' => (string) $res->json('components.state'),
             'zip' => (string) $res->json('components.zip_code'),
             'zip_plus4' => (string) $res->json('components.zip_code_plus_4'),
+            'zip_code_type' => (string) $res->json('components.zip_code_type'),
+            'record_type' => (string) $res->json('components.record_type'),
+            'carrier_route_type' => (string) $res->json('components.carrier_route_type'),
         ];
     }
 

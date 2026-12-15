@@ -144,6 +144,42 @@ test('undeliverable homes are not mailed and do not count toward the 90-day cap'
     expect(app(Eligibility::class)->forArea($this->area->fresh())[$this->a->id]['status'])->toBe('eligible');
 });
 
+test('homes with no delivery to the door (PO Box-only ZIP) are held, not mailed, and do not count toward the cap', function () {
+    Http::fake([
+        'api.lob.com/v1/us_verifications' => Http::response([
+            'deliverability' => 'deliverable', 'primary_line' => '14 N MAIN ST', 'secondary_line' => '',
+            'components' => ['city' => 'BUCKINGHAM', 'state' => 'PA', 'zip_code' => '18912', 'zip_code_plus_4' => '', 'zip_code_type' => 'po_box',
+                'record_type' => 'street', 'carrier_route_type' => 'po_box'],
+        ]),
+        'api.lob.com/v1/postcards' => fn () => Http::response(['id' => 'psc_'.Str::random(12), 'expected_delivery_date' => '2026-12-05']),
+    ]);
+
+    $mailing = app(MailingPlanner::class)->create($this->office, $this->area, $this->design, CarbonImmutable::today(config('piu.timezone')));
+
+    $r = MailingRecipient::where('mailing_id', $mailing->id)->where('parcel_id', $this->a->id)->first();
+    expect($r->status)->toBe(MailingRecipient::NO_DOOR)
+        ->and($r->zip_code_type)->toBe('po_box')
+        ->and($r->carrier_route_type)->toBe('po_box')
+        ->and($r->error)->toContain('no delivery to the door')
+        ->and($mailing->fresh()->status)->toBe(MailingStatus::Sent);
+    Http::assertNotSent(fn (Request $req) => str_ends_with($req->url(), '/postcards'));
+    expect(app(Eligibility::class)->forArea($this->area->fresh())[$this->a->id]['status'])->toBe('eligible');
+
+    // The mailing page counts them on their own.
+    $page = $this->actingAs($this->office)->get("/mailings/{$mailing->id}")->assertOk()->viewData('page');
+    expect($page['props']['counts']['no_door_delivery'] ?? null)->toBe(MailingRecipient::where('mailing_id', $mailing->id)->count());
+});
+
+test('door delivery: a standard ZIP with street delivery is mailed, and each test is enough alone to hold', function () {
+    $ok = ['zip_code_type' => 'standard', 'record_type' => 'street', 'carrier_route_type' => 'city_delivery'];
+    expect(MailingRecipient::noDoorDelivery($ok))->toBeFalse()
+        ->and(MailingRecipient::noDoorDelivery([]))->toBeFalse()
+        ->and(MailingRecipient::noDoorDelivery(['zip_code_type' => 'po_box'] + $ok))->toBeTrue()
+        ->and(MailingRecipient::noDoorDelivery(['record_type' => 'po_box'] + $ok))->toBeTrue()
+        ->and(MailingRecipient::noDoorDelivery(['record_type' => 'general_delivery'] + $ok))->toBeTrue()
+        ->and(MailingRecipient::noDoorDelivery(['carrier_route_type' => 'general_delivery'] + $ok))->toBeTrue();
+});
+
 test('a Lob refusal marks the home failed with Lob\'s message, never the key', function () {
     lobFake('deliverable', 422);
 

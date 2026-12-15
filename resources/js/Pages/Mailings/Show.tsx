@@ -37,6 +37,7 @@ const HOME: Record<string, { label: string; cls: string }> = {
     pending: { label: 'Waiting', cls: 'text-slate-600' },
     submitted: { label: 'Sent', cls: 'text-green-700' },
     undeliverable: { label: 'Undeliverable', cls: 'text-amber-800' },
+    no_door_delivery: { label: 'Held: no door delivery', cls: 'text-amber-800' },
     failed: { label: 'Failed', cls: 'text-red-700' },
     cancelled: { label: 'Cancelled', cls: 'text-slate-400' },
 };
@@ -121,8 +122,8 @@ export default function MailingShow({ mailing, counts, tracking, trackingLabels,
                 )}
                 {errors.mailing && <p className="text-sm text-red-700">{errors.mailing}</p>}
 
-                <section className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                    {(['submitted', 'pending', 'undeliverable', 'failed', 'cancelled'] as const).map((k) => (
+                <section className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                    {(['submitted', 'pending', 'undeliverable', 'no_door_delivery', 'failed', 'cancelled'] as const).map((k) => (
                         <div key={k} className="rounded border border-slate-200 bg-white p-3">
                             <div className={`text-2xl font-semibold ${HOME[k].cls}`}>{n(k)}</div>
                             <div className="text-xs text-slate-600">{HOME[k].label}</div>

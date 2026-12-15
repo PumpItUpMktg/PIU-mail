@@ -119,11 +119,19 @@ class SendPostcard implements ShouldQueue
             // Test keys only answer Lob's sample inputs; a refusal there must not stop a test send.
             $check = ['deliverability' => 'test_mode', 'primary_line' => '', 'secondary_line' => '', 'city' => '', 'state' => '', 'zip' => '', 'zip_plus4' => ''];
         }
-        $r->update(['deliverability' => $check['deliverability'] ?: null]);
+        $r->update(['deliverability' => $check['deliverability'] ?: null,
+            'zip_code_type' => ($check['zip_code_type'] ?? '') ?: null, 'record_type' => ($check['record_type'] ?? '') ?: null,
+            'carrier_route_type' => ($check['carrier_route_type'] ?? '') ?: null]);
 
         if (! $testMode) {
             if ($check['deliverability'] === 'undeliverable' || $check['primary_line'] === '') {
                 $this->finish($r, ['status' => MailingRecipient::UNDELIVERABLE, 'error' => 'Lob/USPS: address is not deliverable.']);
+
+                return null;
+            }
+            if (MailingRecipient::noDoorDelivery($check)) {
+                $this->finish($r, ['status' => MailingRecipient::NO_DOOR,
+                    'error' => 'Lob/USPS: no delivery to the door here (PO Box-only ZIP or PO Box delivery), so it was held and not mailed.']);
 
                 return null;
             }

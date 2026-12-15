@@ -1221,3 +1221,38 @@ test('Check phones: the DNC file is read whatever way Tracerfy writes yes and no
         ->and($r['9735550103'])->toMatchArray(['litigator' => true, 'clean' => false])
         ->and($r['9735550104']['clean'])->toBeTrue();
 });
+
+test('owner lives at a home whose post office town and ZIP differ from the parcel (Buckingham home, Doylestown mail)', function () {
+    $home = new Parcel(['site_address' => '2145 BURNT HOUSE HILL RD', 'site_zip' => '18912', 'state' => 'PA', 'municipality' => 'BUCKINGHAM']);
+    $owner = fn (array $a) => new HomeOwner($a + ['mail_city' => 'Doylestown', 'mail_state' => 'PA']);
+
+    expect($owner(['mail_address' => '2145 Burnt House Hill Road', 'mail_zip' => '18902-1234'])->livesAt($home))->toBeTrue()
+        ->and($owner(['mail_address' => '2145 Burnt House Hill Rd', 'mail_zip' => '18902'])->livesAt($home))->toBeTrue()
+        // Not the same home: another house number, another street, or a ZIP in another postal area or state.
+        ->and($owner(['mail_address' => '2147 Burnt House Hill Rd', 'mail_zip' => '18902'])->livesAt($home))->toBeFalse()
+        ->and($owner(['mail_address' => '2145 Burnt Mill Rd', 'mail_zip' => '18902'])->livesAt($home))->toBeFalse()
+        ->and($owner(['mail_address' => '2145 Burnt House Hill Rd', 'mail_zip' => '08540'])->livesAt($home))->toBeFalse()
+        ->and($owner(['mail_address' => '2145 Burnt House Hill Rd', 'mail_zip' => '18902', 'mail_state' => 'NJ'])->livesAt($home))->toBeFalse()
+        ->and($owner(['mail_address' => 'PO Box 2145', 'mail_zip' => '18902'])->livesAt($home))->toBeFalse()
+        ->and($owner(['mail_address' => '2145 Burnt House Hill Rd', 'mail_zip' => null])->livesAt($home))->toBeFalse();
+
+    // The street must match in full when the ZIP differs (the start alone isn't enough).
+    $merry = new Parcel(['site_address' => '102 MERRYMET FARM DR', 'site_zip' => '19348', 'state' => 'PA']);
+    expect((new HomeOwner(['mail_address' => '102 Merry Met Dr', 'mail_zip' => '19390']))->livesAt($merry))->toBeFalse()
+        ->and((new HomeOwner(['mail_address' => '102 Merry Met Dr', 'mail_zip' => '19348']))->livesAt($merry))->toBeTrue();
+
+    expect(HomeOwner::streetName('102 N. Main Street Apt 2'))->toBe('MAIN')
+        ->and(HomeOwner::streetName('100 Deer Creek Xing'))->toBe(HomeOwner::streetName('100 DEER CREEK CROSSING'))
+        ->and(HomeOwner::streetName('5 Main'))->toBe('MAIN')
+        ->and(HomeOwner::streetName('PO BOX 12'))->toBe('');
+});
+
+test('the Owner names page shows owner-occupied when the mailing ZIP is the post office town\'s', function () {
+    $this->a->refresh();
+    $zip = (string) $this->a->site_zip;
+    $other = substr($zip, 0, 3).(substr($zip, 3, 2) === '99' ? '98' : '99');
+    ownerOf($this->a, ['review_status' => HomeOwner::PENDING, 'mail_address' => '14 North Main Street', 'mail_zip' => $other, 'mail_state' => $this->a->state]);
+
+    $page = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->assertOk()->viewData('page');
+    expect(collect($page['props']['homes'])->keyBy('parcel_id')[$this->a->id]['owner_occupied'])->toBeTrue();
+});

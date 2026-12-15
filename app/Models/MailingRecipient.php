@@ -17,8 +17,25 @@ class MailingRecipient extends Model
 
     public const CANCELLED = 'cancelled';
 
+    /** Lob/USPS: no delivery to the door (PO Box-only ZIP or PO Box delivery); held, not mailed. */
+    public const NO_DOOR = 'no_door_delivery';
+
     /** Recipients that were never mailed: they don't count toward the frequency cap. */
-    public const NOT_MAILED = [self::UNDELIVERABLE, self::FAILED, self::CANCELLED];
+    public const NOT_MAILED = [self::UNDELIVERABLE, self::FAILED, self::CANCELLED, self::NO_DOOR];
+
+    /**
+     * Lob says mail here doesn't reach the door: the ZIP has PO Boxes only, or
+     * the address is a PO Box or general delivery. A postcard would wait at the
+     * post office (Buckingham, PA 18912 homes get door delivery as Doylestown).
+     *
+     * @param  array<string, string>  $check  LobClient::verify() answer
+     */
+    public static function noDoorDelivery(array $check): bool
+    {
+        return ($check['zip_code_type'] ?? '') === 'po_box'
+            || in_array($check['record_type'] ?? '', ['po_box', 'general_delivery'], true)
+            || in_array($check['carrier_route_type'] ?? '', ['po_box', 'general_delivery'], true);
+    }
 
     protected $guarded = ['id'];
 
