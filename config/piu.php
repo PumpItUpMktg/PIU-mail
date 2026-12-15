@@ -156,8 +156,13 @@ return [
         'twilio_secret' => env('TWILIO_API_SECRET'),
         'fallback_tenant' => env('TWILIO_FALLBACK_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
         'dnc_recheck_days' => (int) env('PIU_DNC_RECHECK_DAYS', 31),     // DNC lists change; FTC rule is 31 days
-        'recheck_days' => (int) env('PIU_PHONE_RECHECK_DAYS', 90),       // line type and status
-        'cost_cents' => ['dnc' => 2.0, 'line' => 0.8, 'status' => 0.7],  // for the confirm box only
+        'recheck_days' => (int) env('PIU_PHONE_RECHECK_DAYS', 90),       // line type, status and caller name
+        // Reassigned Number (FCC database, updated monthly): only once the trace is this old, and at most this often.
+        'reassigned_after_days' => (int) env('PIU_REASSIGNED_AFTER_DAYS', 31),
+        'reassigned_recheck_days' => (int) env('PIU_REASSIGNED_RECHECK_DAYS', 31),
+        // TWILIO_REASSIGNED=true turns Reassigned Number on for the fallback tenant (others use the admin switch).
+        'reassigned' => (bool) env('TWILIO_REASSIGNED', false),
+        'cost_cents' => ['dnc' => 2.0, 'line' => 0.8, 'status' => 0.7, 'name' => 1.0, 'reassigned' => 2.0],  // for the confirm box only
         'wait_seconds' => 60,      // between looks at Tracerfy's DNC queue
         'max_wait_hours' => 6,     // then the run stops with a note (the DNC list is never resent)
     ],

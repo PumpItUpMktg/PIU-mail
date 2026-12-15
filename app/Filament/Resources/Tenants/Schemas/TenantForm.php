@@ -8,6 +8,7 @@ use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 
@@ -48,7 +49,7 @@ class TenantForm
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),
                 Section::make('Twilio')
-                    ->description('Twilio API key SID and secret (an Account SID and Auth Token also work), used by "Check phones" on Review owner names for line type and line status (spends money only when Office confirms or an automatic Target Area runs). Stored encrypted; never shown again. Leave blank to keep the current values.')
+                    ->description('Twilio API key SID and secret (an Account SID and Auth Token also work), used by "Check phones" on Review owner names for line type, line status, caller name and (when turned on below) reassigned number (spends money only when Office confirms or an automatic Target Area runs). Stored encrypted; never shown again. Leave blank to keep the current values.')
                     ->schema([
                         TextInput::make('twilio_api_key')
                             ->label('Twilio API key SID (or Account SID)')
@@ -64,6 +65,9 @@ class TenantForm
                             ->placeholder(fn (?Tenant $record) => $record && filled($record->twilio_api_secret) ? '•••••••• saved' : 'Secret shown once by Twilio')
                             ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
                             ->dehydrated(fn (?string $state) => filled($state)),
+                        Toggle::make('twilio_reassigned')
+                            ->label('Check reassigned numbers')
+                            ->helperText('Turn on only after Twilio approves Reassigned Number for this account. Runs on phones traced 31 or more days ago, about 2 cents each.'),
                     ]),
                 Section::make('Joby')
                     ->description('Read-only Joby API key (leads, invoices, settings). Stored encrypted; never shown again. Leave blank to keep the current key.')

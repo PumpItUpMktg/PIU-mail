@@ -56,8 +56,10 @@ class HomeOwner extends Model
     /**
      * The phone for the Joby lead: the one a person chose, else the best kept
      * number by phoneRank() (active mobile, mobile, home VoIP, landline, app
-     * number), Tracerfy's primary first within a rank. A number on a Do Not
-     * Call list or flagged as a litigator never goes to Joby, even if picked.
+     * number), Tracerfy's primary first within a rank. A number whose caller
+     * name is someone else's goes after the rest; one whose caller name matches
+     * an owner goes first within its rank. A number on a Do Not Call list or
+     * flagged as a litigator never goes to Joby, even if picked.
      */
     public function jobyPhone(): ?string
     {
@@ -88,25 +90,103 @@ class HomeOwner extends Model
             if ($this->isDoNotCall($n)) {
                 continue;
             }
-            $ranked[] = [$n === $pick ? -1 : $this->phoneRank($n), $n === $this->primary_phone ? 0 : 1, $i, $n];
+            $match = $this->callerNameMatch($n);
+            $ranked[] = [$n === $pick ? -1 : ($match === 'other' ? 1 : 0), $this->phoneRank($n),
+                in_array($match, ['full', 'last'], true) ? 0 : 1, $n === $this->primary_phone ? 0 : 1, $i, $n];
         }
         sort($ranked);
 
-        return array_column($ranked, 3);
+        return array_column($ranked, 5);
     }
 
     /**
      * The checks on one number: dnc {national, state, states, litigator,
      * clean, checked_at}, line {valid, type, carrier, checked_at}, status
-     * {status, checked_at}; each part only once it has run.
+     * {status, checked_at}, name {name, type, checked_at} (caller name),
+     * reassigned {answer, since, checked_at}; each part only once it has run.
      *
-     * @return array{dnc?: array<string, mixed>, line?: array<string, mixed>, status?: array<string, mixed>}|null
+     * @return array{dnc?: array<string, mixed>, line?: array<string, mixed>, status?: array<string, mixed>, name?: array<string, mixed>, reassigned?: array<string, mixed>}|null
      */
     public function phoneCheck(string $number): ?array
     {
         $c = ((array) $this->phone_checks)[$number] ?? null;
 
         return is_array($c) ? $c : null;
+    }
+
+    /**
+     * How the caller name on a number compares with the owners: full (last and
+     * first name), last (last name only), other (someone else's name), or
+     * null when there is no caller name yet or it isn't a person's name.
+     */
+    public function callerNameMatch(string $number): ?string
+    {
+        $name = $this->phoneCheck($number)['name']['name'] ?? null;
+        if (! is_string($name) || $name === '') {
+            return null;
+        }
+
+        return self::nameMatch($name, [
+            [$this->first_name, $this->last_name],
+            [$this->second_first_name, $this->second_last_name],
+        ]);
+    }
+
+    /**
+     * Compare a caller name (CNAM: upper case, often "LAST FIRST" or
+     * "LAST,FIRST", cut at 15 characters) with owner names.
+     *
+     * @param  list<array{0: ?string, 1: ?string}>  $people  [first, last] pairs
+     */
+    public static function nameMatch(string $cnam, array $people): ?string
+    {
+        $words = self::nameWords($cnam);
+        if ($words === [] || array_intersect($words, ['WIRELESS', 'CALLER', 'CELLULAR', 'CELL', 'UNAVAILABLE', 'UNKNOWN', 'PRIVATE', 'ANONYMOUS']) !== []) {
+            return null;
+        }
+        // The carrier cuts names at 15 characters, so the last word may be only the start of a name.
+        $cut = mb_strlen(trim($cnam)) >= 15;
+        $has = function (string $want) use ($words, $cut): bool {
+            foreach ($words as $i => $w) {
+                if ($w === $want || ($cut && $i === count($words) - 1 && strlen($w) >= 3 && str_starts_with($want, $w))) {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+        $best = 'other';
+        foreach ($people as [$first, $last]) {
+            $lastWords = array_values(array_filter(self::nameWords((string) $last), fn ($w) => strlen($w) > 1));
+            if ($lastWords === []) {
+                continue;
+            }
+            $lastHit = array_filter($lastWords, $has) === $lastWords || $has(implode('', $lastWords));
+            if (! $lastHit) {
+                continue;
+            }
+            $firstWord = self::nameWords((string) $first)[0] ?? null;
+            $firstHit = $firstWord !== null && ($has($firstWord)
+                || in_array(substr($firstWord, 0, 1), array_filter($words, fn ($w) => strlen($w) === 1), true));
+            if ($firstHit) {
+                return 'full';
+            }
+            $best = 'last';
+        }
+        // "NEWARK NJ" and the like: a place, not a person.
+        if ($best === 'other' && count($words) <= 3 && strlen((string) end($words)) === 2) {
+            return null;
+        }
+
+        return $best;
+    }
+
+    /** @return list<string> upper-case words of a name, letters only */
+    private static function nameWords(string $name): array
+    {
+        $ascii = (string) (iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name) ?: $name);
+
+        return preg_split('/[^A-Z]+/', strtoupper(str_replace("'", '', $ascii)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /** On a federal or state Do Not Call list, or a known litigator: never sent to Joby. */

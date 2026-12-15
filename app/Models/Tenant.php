@@ -15,7 +15,7 @@ class Tenant extends Model
     use HasFactory, HasUlids;
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
-        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret'];
+        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_reassigned'];
 
     /** The Joby, Tracerfy, ZeroBounce and Twilio keys are encrypted at rest and never serialized. */
     protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret'];
@@ -37,6 +37,7 @@ class Tenant extends Model
             'zerobounce_api_key' => 'encrypted',
             'twilio_api_key' => 'encrypted',
             'twilio_api_secret' => 'encrypted',
+            'twilio_reassigned' => 'boolean',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
             'joby_last_sync_at' => 'datetime',
@@ -99,6 +100,21 @@ class Tenant extends Model
         $secret = (string) config('piu.phone_checks.twilio_secret');
 
         return $key !== '' && $secret !== '' && $this->slug === config('piu.phone_checks.fallback_tenant') ? [$key, $secret] : null;
+    }
+
+    /**
+     * Twilio's Reassigned Number lookup is on: the admin switch, or
+     * TWILIO_REASSIGNED for TWILIO_FALLBACK_TENANT. Twilio must approve the
+     * account first, so it is off until someone turns it on.
+     */
+    public function twilioReassigned(): bool
+    {
+        if ($this->twilioCredentials() === null) {
+            return false;
+        }
+
+        return (bool) $this->twilio_reassigned
+            || ((bool) config('piu.phone_checks.reassigned') && $this->slug === config('piu.phone_checks.fallback_tenant'));
     }
 
     /** @return HasMany<Brand, $this> */

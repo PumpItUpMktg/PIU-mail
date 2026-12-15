@@ -393,6 +393,20 @@ Plan, prices and decisions in `docs/relay-04-plan.md`.
   Twilio key: API key SID + secret (or Account SID + Auth Token) per company in
   admin > Tenants (encrypted); `TWILIO_API_KEY`/`TWILIO_API_SECRET` only for
   `TWILIO_FALLBACK_TENANT`. Both the Tracerfy and Twilio keys are needed to start.
+  (4) Caller name (`Fields=caller_name`, 1 cent, US only, billed even when
+  blank) on DNC-clean numbers that work, rechecked after 90 days, stored as
+  `name` {name, type}. `HomeOwner::callerNameMatch()` compares it with both
+  owners at read time (full / last / other / null for blank, "WIRELESS
+  CALLER" or a place like "NEWARK NJ"; CNAM is cut at 15 characters). In
+  `bestPhones()` an "other" name goes after every other number (still
+  pickable); a match goes first within its rank. Never sent to Joby.
+  (5) Reassigned number (`Fields=reassigned_number&LastVerifiedDate=Ymd`,
+  2 cents, FCC database) only when the company's admin switch
+  `tenants.twilio_reassigned` is on (or `TWILIO_REASSIGNED` for the fallback
+  tenant), because Twilio must approve the account first; only when
+  `traced_at` is 31+ days old (`PIU_REASSIGNED_AFTER_DAYS`), using `traced_at`
+  as the date, rechecked after 31 days. A "yes" is set aside. A reassigned
+  error stops only reassigned lookups for that run (`reassigned_error`).
 - **Storage:** `home_owners` (tenant-scoped, one row per home). Chester PA towns
   come out as "MUNI 61"-style codes; the panel warns, and Office fixes the town
   in the file (follow-up to fix in PIU-mail).

@@ -45,6 +45,10 @@ type PhoneCheck = {
     dnc: number;
     line: number;
     status: number;
+    name: number;
+    reassigned: number;
+    reassigned_on: boolean;
+    reassigned_after_days: number;
     cents: number;
     has_tracerfy: boolean;
     has_twilio: boolean;
@@ -59,6 +63,9 @@ type PhoneCheck = {
         do_not_call?: number;
         lines_checked?: number;
         statuses_checked?: number;
+        names_checked?: number;
+        reassigned_checked?: number;
+        reassigned_error?: string | null;
         set_aside?: number;
         error?: string | null;
         at?: string;
@@ -339,8 +346,10 @@ function CheckEmails({ areaId, check }: { areaId: string; check: EmailCheck }) {
 /**
  * "Check phones": Tracerfy's Do Not Call check first (2 cents a phone), then
  * Twilio line type on the numbers that passed (0.8 cents) and line status on
- * the mobiles (0.7 cents). Do-not-call numbers never go to Joby; numbers that
- * aren't real or are disconnected are set aside (tick them back on Edit).
+ * the mobiles (0.7 cents), caller name on the numbers that work (1 cent) and,
+ * when turned on, reassigned number (2 cents). Do-not-call numbers never go to
+ * Joby; numbers that aren't real, are disconnected or were reassigned are set
+ * aside (tick them back on Edit).
  */
 function CheckPhones({ areaId, check }: { areaId: string; check: PhoneCheck }) {
     const { errors } = usePage<{ errors: Record<string, string> }>().props;
@@ -365,7 +374,7 @@ function CheckPhones({ areaId, check }: { areaId: string; check: PhoneCheck }) {
     const waitingOnDnc = ['queued', 'sending', 'dnc'].includes(last?.state ?? '');
     const progress = waitingOnDnc
         ? 'Checking ' + (last?.count ?? '') + ' phones against Do Not Call lists with Tracerfy… this usually takes a few minutes; refresh to see.'
-        : 'Checking line types with Twilio… refresh in a minute.';
+        : 'Checking line types and caller names with Twilio… refresh in a minute.';
 
     return (
         <div className="space-y-1.5 rounded border border-slate-200 bg-white p-3 text-sm">
@@ -398,11 +407,19 @@ function CheckPhones({ areaId, check }: { areaId: string; check: PhoneCheck }) {
                         )}
                         {check.line > 0 && <li>Line type with Twilio: up to {check.line} numbers that pass, 0.8 cents each.</li>}
                         {check.status > 0 && <li>Line status with Twilio: up to {check.status} mobiles, 0.7 cents each.</li>}
+                        {check.name > 0 && <li>Caller name with Twilio: up to {check.name} numbers that work, 1 cent each.</li>}
+                        {check.reassigned > 0 && (
+                            <li>Reassigned number with Twilio: up to {check.reassigned} numbers traced {check.reassigned_after_days}+ days ago, 2 cents each.</li>
+                        )}
                     </ul>
                     <p className="text-slate-700">At most about {money(check.cents)} in all.</p>
                     <p className="text-slate-600">
                         Do-not-call numbers stay listed but never go to Joby. Numbers that aren't real or are disconnected are set aside; you can tick
-                        one back on Edit. Do Not Call is checked again after {check.dnc_recheck_days} days, line type after {check.recheck_days}.
+                        one back on Edit. A number with someone else's caller name moves down the Joby order. Do Not Call is checked again after{' '}
+                        {check.dnc_recheck_days} days, line type and caller name after {check.recheck_days}.
+                        {check.reassigned_on
+                            ? ' Numbers reassigned since the trace are set aside too.'
+                            : ' Reassigned number is off (turn it on in admin > Tenants once Twilio approves it).'}
                     </p>
                     <div className="flex gap-2">
                         <button
@@ -422,9 +439,11 @@ function CheckPhones({ areaId, check }: { areaId: string; check: PhoneCheck }) {
             {last?.state === 'done' && (last.count ?? 0) > 0 && (
                 <p className="text-slate-600">
                     Last check: {last.dnc_checked ?? 0} checked for Do Not Call, {last.do_not_call ?? 0} do not call, {last.lines_checked ?? 0} line
-                    types, {last.statuses_checked ?? 0} mobile statuses, {last.set_aside ?? 0} set aside.
+                    types, {last.statuses_checked ?? 0} mobile statuses, {last.names_checked ?? 0} caller names
+                    {(last.reassigned_checked ?? 0) > 0 && <>, {last.reassigned_checked} reassigned checks</>}, {last.set_aside ?? 0} set aside.
                 </p>
             )}
+            {last?.state === 'done' && last.reassigned_error && <p className="text-amber-700">Reassigned check skipped: {last.reassigned_error}</p>}
             {last?.state === 'done' && last.error && <p className="text-red-700">The last check stopped: {last.error}</p>}
             {errors.phones && <p className="text-red-700">{errors.phones}</p>}
         </div>

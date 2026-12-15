@@ -19,6 +19,13 @@ use Throwable;
  *    tagged "Do not call" and never goes to Joby. Rechecked after 31 days.
  * 2. Twilio line type on the clean numbers only (0.8 cents), then line status
  *    on the mobiles only (0.7 cents). Rechecked after 90 days.
+ * 3. Twilio caller name (1 cent) on the clean numbers that work, compared with
+ *    the owner names on the review page; someone else's name moves a number
+ *    down the Joby order. Rechecked after 90 days.
+ * 4. Twilio reassigned number (2 cents), once the company has it turned on
+ *    (Twilio must approve it), on the same numbers when the trace is 31 or
+ *    more days old: was the number disconnected since the trace? A yes sets
+ *    it aside. Rechecked after 31 days (the FCC list updates monthly).
  *
  * A number Twilio says isn't real, or a disconnected mobile, is set aside (a
  * person can tick it back on Edit). Landlines and VoIP are kept; Joby gets the
@@ -38,14 +45,15 @@ final class PhoneChecks
     /**
      * What a press would check now, per number, and an estimate for the confirm box.
      *
-     * @return array{phones: array<string, array{dnc: bool, line: bool, status: bool, maybe_mobile: bool}>, count: int,
-     *     dnc: int, line: int, status: int, cents: float, already_checked: int, homes: int}
+     * @return array{phones: array<string, array{dnc: bool, line: bool, status: bool, maybe_mobile: bool, name: bool, reassigned: bool}>, count: int,
+     *     dnc: int, line: int, status: int, name: int, reassigned: int, cents: float, already_checked: int, homes: int}
      */
     public function plan(TargetArea $area): array
     {
         $phones = [];
         $checked = 0;
         $homes = 0;
+        $reassignOn = (bool) Tenant::query()->find($area->tenant_id)?->twilioReassigned();
         foreach ($this->owners($area) as $owner) {
             $mine = 0;
             foreach ($owner->keptPhones() as $p) {
@@ -53,7 +61,7 @@ final class PhoneChecks
                 if (isset($phones[$n])) {
                     continue;
                 }
-                $need = self::needs($owner, $n, (string) ($p['type'] ?? ''));
+                $need = self::needs($owner, $n, (string) ($p['type'] ?? ''), $reassignOn);
                 if ($need === null) {
                     $checked++;
 
@@ -67,11 +75,15 @@ final class PhoneChecks
         $dnc = count(array_filter($phones, fn ($x) => $x['dnc']));
         $line = count(array_filter($phones, fn ($x) => $x['line']));
         $status = count(array_filter($phones, fn ($x) => $x['status'] || ($x['line'] && $x['maybe_mobile'])));
+        $name = count(array_filter($phones, fn ($x) => $x['name']));
+        $reassigned = count(array_filter($phones, fn ($x) => $x['reassigned']));
         $cost = (array) config('piu.phone_checks.cost_cents');
 
         return [
             'phones' => $phones, 'count' => count($phones), 'dnc' => $dnc, 'line' => $line, 'status' => $status,
-            'cents' => round($dnc * (float) $cost['dnc'] + $line * (float) $cost['line'] + $status * (float) $cost['status'], 1),
+            'name' => $name, 'reassigned' => $reassigned,
+            'cents' => round($dnc * (float) $cost['dnc'] + $line * (float) $cost['line'] + $status * (float) $cost['status']
+                + $name * (float) $cost['name'] + $reassigned * (float) $cost['reassigned'], 1),
             'already_checked' => $checked, 'homes' => $homes,
         ];
     }
@@ -80,9 +92,9 @@ final class PhoneChecks
      * What one kept number still needs, or null when nothing (checked recently,
      * or already known to be Do Not Call).
      *
-     * @return array{dnc: bool, line: bool, status: bool, maybe_mobile: bool}|null
+     * @return array{dnc: bool, line: bool, status: bool, maybe_mobile: bool, name: bool, reassigned: bool}|null
      */
-    private static function needs(HomeOwner $owner, string $number, string $tracerfyType): ?array
+    private static function needs(HomeOwner $owner, string $number, string $tracerfyType, bool $reassignOn = false): ?array
     {
         $c = $owner->phoneCheck($number) ?? [];
         $dncFresh = self::fresh($c['dnc'] ?? null, (int) config('piu.phone_checks.dnc_recheck_days'));
@@ -94,10 +106,28 @@ final class PhoneChecks
         $status = $lineFresh && ($c['line']['type'] ?? null) === 'mobile' && ($c['line']['valid'] ?? true) !== false
             && ! self::fresh($c['status'] ?? null, $days);
         $t = strtolower($tracerfyType);
+        // Caller name and reassigned run only on numbers that work (as far as we know before the run).
+        $works = ! ($lineFresh && ($c['line']['valid'] ?? true) === false)
+            && ! (self::fresh($c['status'] ?? null, $days) && ($c['status']['status'] ?? null) === 'inactive');
         $need = ['dnc' => ! $dncFresh, 'line' => ! $lineFresh, 'status' => $status,
-            'maybe_mobile' => str_contains($t, 'mobile') || str_contains($t, 'wireless')];
+            'maybe_mobile' => str_contains($t, 'mobile') || str_contains($t, 'wireless'),
+            'name' => $works && ! self::fresh($c['name'] ?? null, $days),
+            'reassigned' => $works && $reassignOn && self::reassignDue($owner, $c)];
 
-        return $need['dnc'] || $need['line'] || $need['status'] ? $need : null;
+        return $need['dnc'] || $need['line'] || $need['status'] || $need['name'] || $need['reassigned'] ? $need : null;
+    }
+
+    /**
+     * Reassigned number is worth asking once the trace is old enough for the
+     * number to have changed hands, and not again within the recheck window.
+     *
+     * @param  array<string, mixed>  $check
+     */
+    private static function reassignDue(HomeOwner $owner, array $check): bool
+    {
+        return $owner->traced_at !== null
+            && $owner->traced_at->lte(now()->subDays((int) config('piu.phone_checks.reassigned_after_days')))
+            && ! self::fresh($check['reassigned'] ?? null, (int) config('piu.phone_checks.reassigned_recheck_days'));
     }
 
     /** @param  array<string, mixed>|null  $part */
@@ -229,7 +259,7 @@ final class PhoneChecks
         return $this->lines($area, self::status($area));
     }
 
-    /** Twilio line type on the clean numbers, then line status on the mobiles (SPENDS MONEY). */
+    /** Twilio line type on the clean numbers, line status on the mobiles, then caller name and reassigned number on the ones that work (SPENDS MONEY). */
     private function lines(TargetArea $area, array $s): ?int
     {
         $creds = Tenant::query()->find($area->tenant_id)?->twilioCredentials();
@@ -238,9 +268,10 @@ final class PhoneChecks
         }
         $twilio = new TwilioLookupClient($creds[0], $creds[1]);
         $days = (int) config('piu.phone_checks.recheck_days');
-        $seen = [];   // number => [line?, status?] already looked up in this run (two owners can share a number)
-        $lines = $statuses = $setAside = 0;
-        $error = null;
+        $reassignOn = (bool) Tenant::query()->find($area->tenant_id)?->twilioReassigned();
+        $seen = [];   // number => [line?, status?, name?, reassigned?] already looked up in this run (two owners can share a number)
+        $lines = $statuses = $names = $reassigned = $setAside = 0;
+        $error = $reassignError = null;
 
         foreach ($this->owners($area) as $owner) {
             $updates = [];
@@ -275,6 +306,34 @@ final class PhoneChecks
                         $updates[$n]['status'] = $seen[$n]['status'];
                         if ($seen[$n]['status']['status'] === 'inactive') {
                             $drop[] = $n;
+
+                            continue;
+                        }
+                    }
+                    if (! self::fresh($c['name'] ?? null, $days)) {
+                        if (! isset($seen[$n]['name'])) {
+                            $seen[$n]['name'] = $twilio->callerName($n) + ['checked_at' => now()->toIso8601String()];
+                            $names++;
+                        }
+                        $updates[$n]['name'] = $seen[$n]['name'];
+                    }
+                    if ($reassignOn && $reassignError === null && self::reassignDue($owner, $c)) {
+                        if (! isset($seen[$n]['reassigned'])) {
+                            $since = $owner->traced_at->toImmutable();
+                            try {
+                                $seen[$n]['reassigned'] = ['answer' => $twilio->reassigned($n, $since),
+                                    'since' => $since->toDateString(), 'checked_at' => now()->toIso8601String()];
+                                $reassigned++;
+                            } catch (Throwable $e) {
+                                // Stop asking this run (it would fail the same way) but keep the other checks going.
+                                $reassignError = mb_substr($e->getMessage(), 0, 300);
+                            }
+                        }
+                        if (isset($seen[$n]['reassigned'])) {
+                            $updates[$n]['reassigned'] = $seen[$n]['reassigned'];
+                            if ($seen[$n]['reassigned']['answer'] === 'yes') {
+                                $drop[] = $n;
+                            }
                         }
                     }
                 } catch (Throwable $e) {
@@ -288,7 +347,8 @@ final class PhoneChecks
             }
         }
 
-        return $this->finish($area, ['lines_checked' => $lines, 'statuses_checked' => $statuses, 'set_aside' => $setAside] + $s, $error);
+        return $this->finish($area, ['lines_checked' => $lines, 'statuses_checked' => $statuses, 'names_checked' => $names,
+            'reassigned_checked' => $reassigned, 'reassigned_error' => $reassignError, 'set_aside' => $setAside] + $s, $error);
     }
 
     /**
@@ -380,7 +440,7 @@ final class PhoneChecks
         return null;
     }
 
-    /** @return array<string, mixed> the last run: state, count, dnc_sent, do_not_call, lines_checked, statuses_checked, set_aside, error, at */
+    /** @return array<string, mixed> the last run: state, count, dnc_sent, do_not_call, lines_checked, statuses_checked, names_checked, reassigned_checked, reassigned_error, set_aside, error, at */
     public static function status(TargetArea $area): array
     {
         return (array) (TargetArea::withoutGlobalScopes()->find($area->id)?->phone_check ?? []);
