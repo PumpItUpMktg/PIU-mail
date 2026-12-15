@@ -11,6 +11,7 @@ use App\Owners\EmailChecks;
 use App\Owners\PhoneChecks;
 use App\Owners\TracerfyCsv;
 use App\Owners\ZeroBounceClient;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,7 +56,7 @@ class OwnerReviewController extends Controller
                     'second_last_name' => (string) $o->second_last_name,
                     'phones' => array_map(fn ($p) => ['number' => $p['number'], 'type' => (string) ($p['type'] ?? ''),
                         'keep' => ! in_array($p['number'], (array) ($o->dropped['phones'] ?? []), true),
-                        'do_not_call' => $o->isDoNotCall($p['number']), 'tags' => self::phoneTags($o->phoneCheck($p['number']))], (array) $o->phones),
+                        'do_not_call' => $o->isDoNotCall($p['number']), 'tags' => self::phoneTags($o->phoneCheck($p['number']), $o->callerNameMatch($p['number']))], (array) $o->phones),
                     'emails' => array_map(fn ($e) => ['email' => $e, 'keep' => ! in_array($e, (array) ($o->dropped['emails'] ?? []), true),
                         'check' => self::checkLabel($o->emailCheck($e))], (array) $o->emails),
                     'joby_phone' => $o->jobyPhone(),
@@ -84,7 +85,9 @@ class OwnerReviewController extends Controller
 
                 return [
                     'to_check' => $plan['count'], 'dnc' => $plan['dnc'], 'line' => $plan['line'], 'status' => $plan['status'],
-                    'cents' => $plan['cents'],
+                    'name' => $plan['name'], 'reassigned' => $plan['reassigned'], 'cents' => $plan['cents'],
+                    'reassigned_on' => (bool) $tenant?->twilioReassigned(),
+                    'reassigned_after_days' => (int) config('piu.phone_checks.reassigned_after_days'),
                     'has_tracerfy' => $tenant?->tracerfyKey() !== null,
                     'has_twilio' => $tenant?->twilioCredentials() !== null,
                     'dnc_recheck_days' => (int) config('piu.phone_checks.dnc_recheck_days'),
@@ -148,7 +151,7 @@ class OwnerReviewController extends Controller
      * @param  array<string, mixed>|null  $c
      * @return list<array{label: string, tone: string}>
      */
-    private static function phoneTags(?array $c): array
+    private static function phoneTags(?array $c, ?string $nameMatch = null): array
     {
         if ($c === null) {
             return [];
@@ -187,6 +190,25 @@ class OwnerReviewController extends Controller
                 'inactive' => ['label' => 'Disconnected', 'tone' => 'bad'],
                 'unreachable' => ['label' => 'Unreachable now', 'tone' => 'maybe'],
                 default => ['label' => 'Status unknown', 'tone' => 'maybe'],
+            };
+        }
+        if (is_array($c['name'] ?? null)) {
+            $n = $c['name'];
+            $tags[] = match ($nameMatch) {
+                'full', 'last' => ['label' => 'Name matches'.($nameMatch === 'last' ? ' (last name)' : ''), 'tone' => 'good'],
+                'other' => ['label' => 'Name on line: '.HomeOwner::titleCase((string) $n['name']), 'tone' => 'bad'],
+                default => ['label' => filled($n['name'] ?? null) ? 'Caller name: '.HomeOwner::titleCase((string) $n['name']) : 'No caller name', 'tone' => 'maybe'],
+            };
+            if (($n['type'] ?? null) === 'business') {
+                $tags[] = ['label' => 'Business line', 'tone' => 'maybe'];
+            }
+        }
+        if (is_array($c['reassigned'] ?? null)) {
+            $since = CarbonImmutable::parse((string) $c['reassigned']['since'])->format('M j, Y');
+            $tags[] = match ($c['reassigned']['answer'] ?? null) {
+                'yes' => ['label' => 'Reassigned since '.$since, 'tone' => 'bad'],
+                'no' => ['label' => 'Not reassigned since '.$since, 'tone' => 'good'],
+                default => ['label' => 'No reassigned data', 'tone' => 'maybe'],
             };
         }
 

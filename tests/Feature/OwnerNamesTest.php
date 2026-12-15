@@ -907,14 +907,19 @@ function phoneFakes(array $dnc, array $lines, ?Closure $twilioError = null): voi
             if ($twilioError !== null && ($err = $twilioError($n, $r['Fields'])) !== null) {
                 return $err;
             }
-            [$type, $status] = $lines[$n] + [null, 'active'];
+            // [line type, line status, caller name, caller type, reassigned answer]
+            [$type, $status, $cnam, $ctype, $reassigned] = $lines[$n] + [null, 'active', null, null, 'no'];
             if ($type === null) {
                 return Http::response(['phone_number' => '+1'.$n, 'valid' => false, 'line_type_intelligence' => null]);
             }
 
-            return Http::response($r['Fields'] === 'line_status'
-                ? ['phone_number' => '+1'.$n, 'valid' => true, 'line_status' => ['status' => ucfirst($status), 'error_code' => null]]
-                : ['phone_number' => '+1'.$n, 'valid' => true, 'line_type_intelligence' => ['type' => $type, 'carrier_name' => 'Verizon Wireless', 'error_code' => null]]);
+            return Http::response(match ($r['Fields']) {
+                'line_status' => ['phone_number' => '+1'.$n, 'valid' => true, 'line_status' => ['status' => ucfirst($status), 'error_code' => null]],
+                'caller_name' => ['phone_number' => '+1'.$n, 'valid' => true, 'caller_name' => ['caller_name' => $cnam, 'caller_type' => $ctype, 'error_code' => null]],
+                'reassigned_number' => ['phone_number' => '+1'.$n, 'valid' => true, 'reassigned_number' => ['last_verified_date' => $r['LastVerifiedDate'],
+                    'is_number_reassigned' => $reassigned, 'error_code' => $reassigned === null ? 60607 : null]],
+                default => ['phone_number' => '+1'.$n, 'valid' => true, 'line_type_intelligence' => ['type' => $type, 'carrier_name' => 'Verizon Wireless', 'error_code' => null]],
+            });
         },
     ]);
 }
@@ -943,20 +948,22 @@ test('Check phones: DNC first, then Twilio line type on clean numbers and line s
     $owner = fn (Parcel $p) => HomeOwner::withoutGlobalScopes()->where('parcel_id', $p->id)->first();
 
     $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
-    expect($props['phoneCheck'])->toMatchArray(['to_check' => 6, 'dnc' => 6, 'line' => 6, 'has_tracerfy' => true, 'has_twilio' => true, 'running' => false]);
+    // 9735550107 was checked before caller name existed, so it needs only that.
+    expect($props['phoneCheck'])->toMatchArray(['to_check' => 7, 'dnc' => 6, 'line' => 6, 'name' => 7, 'reassigned' => 0, 'reassigned_on' => false,
+        'has_tracerfy' => true, 'has_twilio' => true, 'running' => false]);
 
     phoneFakes(
         ['9735550101' => [false, false, false], '9735550102' => [false, false, false], '9735550103' => [true, true, false],
             '9735550104' => [false, false, false], '9735550105' => [false, false, false], '9735550106' => [false, false, false]],
         ['9735550101' => ['mobile', 'inactive'], '9735550102' => ['landline'], '9735550104' => ['nonFixedVoip'],
-            '9735550105' => [null], '9735550106' => ['mobile', 'active']],
+            '9735550105' => [null], '9735550106' => ['mobile', 'active'], '9735550107' => ['landline']],
     );
     $url = "/target-areas/{$this->area->id}/owners/check-phones";
-    $this->actingAs($this->office)->post($url, ['phones' => 5])->assertSessionHasErrors('phones');
-    $this->actingAs($this->office)->post($url, ['phones' => 6])->assertSessionHas('success');
+    $this->actingAs($this->office)->post($url, ['phones' => 6])->assertSessionHasErrors('phones');
+    $this->actingAs($this->office)->post($url, ['phones' => 7])->assertSessionHas('success');
     Queue::assertPushed(CheckOwnerPhones::class, 1);
     Http::assertNothingSent();
-    $this->actingAs($this->office)->post($url, ['phones' => 6])->assertSessionHasErrors('phones'); // already running
+    $this->actingAs($this->office)->post($url, ['phones' => 7])->assertSessionHasErrors('phones'); // already running
 
     // Step 1: the DNC list goes to Tracerfy once, with only the kept numbers not checked recently.
     expect(checkPhonesJob())->toBe(60);
@@ -969,14 +976,15 @@ test('Check phones: DNC first, then Twilio line type on clean numbers and line s
     Http::assertSentCount(2);
     expect(PhoneChecks::status($this->area))->toMatchArray(['state' => 'dnc', 'dnc_sent' => 6]);
 
-    // Done: results saved, then Twilio for the 5 clean numbers, line status for the 2 mobiles.
+    // Done: results saved, then Twilio for the 5 clean numbers, line status for the 2 mobiles, caller name on the ones that work.
     $this->dncPending = false;
     expect(checkPhonesJob())->toBeNull();
     $twilio = Http::recorded(fn (Request $r) => str_contains($r->url(), 'lookups.twilio.com'));
     $calls = $twilio->map(fn ($x) => substr(urldecode((string) parse_url($x[0]->url(), PHP_URL_PATH)), -10).':'.$x[0]['Fields'])->values()->all();
     expect($calls)->toBe([
-        '9735550101:line_type_intelligence', '9735550101:line_status', '9735550102:line_type_intelligence',
-        '9735550104:line_type_intelligence', '9735550105:line_type_intelligence', '9735550106:line_type_intelligence', '9735550106:line_status',
+        '9735550101:line_type_intelligence', '9735550101:line_status', '9735550102:line_type_intelligence', '9735550102:caller_name',
+        '9735550104:line_type_intelligence', '9735550104:caller_name', '9735550105:line_type_intelligence',
+        '9735550106:line_type_intelligence', '9735550106:line_status', '9735550106:caller_name', '9735550107:caller_name',
     ])->and($twilio->every(fn ($x) => $x[0]->hasHeader('Authorization', 'Basic '.base64_encode('SK_TEST:tw_SECRET_VALUE'))))->toBeTrue();
     Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '9735550103') && str_contains($r->url(), 'twilio'));
 
@@ -992,7 +1000,7 @@ test('Check phones: DNC first, then Twilio line type on clean numbers and line s
         ->and($b->jobyPhone())->toBe('9735550106')                                // active mobile first
         ->and($b->jobyPhone2())->toBe('9735550107')                               // then the landline, before the app number
         ->and(PhoneChecks::status($this->area))->toMatchArray(['state' => 'done', 'dnc_checked' => 6, 'do_not_call' => 1,
-            'lines_checked' => 5, 'statuses_checked' => 2, 'set_aside' => 2, 'error' => null]);
+            'lines_checked' => 5, 'statuses_checked' => 2, 'names_checked' => 4, 'reassigned_checked' => 0, 'set_aside' => 2, 'error' => null]);
 
     // The page shows the tags, keeps the DNC number off Joby, and offers nothing more to check.
     $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
@@ -1006,7 +1014,130 @@ test('Check phones: DNC first, then Twilio line type on clean numbers and line s
     // so only the DNC number, never looked up, would get one, and only if it comes back clean.
     CarbonImmutable::setTestNow(now()->addDays(32));
     $plan = app(PhoneChecks::class)->plan($this->area->fresh());
-    expect($plan['dnc'])->toBe(5)->and($plan['line'])->toBe(1)->and($plan['count'])->toBe(5);
+    expect($plan['dnc'])->toBe(5)->and($plan['line'])->toBe(1)->and($plan['name'])->toBe(1)->and($plan['count'])->toBe(5);
+});
+
+test('Check phones: caller name is compared with the owners; someone else\'s name moves a number down, a match moves it up', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    // Tracerfy's primary is an active mobile under someone else's name; a second mobile matches; a landline matches the second owner.
+    ownerOf($this->a, ['first_name' => 'JOHNATHAN', 'last_name' => 'WILLIAMSON', 'second_first_name' => 'Mary', 'second_last_name' => 'Okafor',
+        'primary_phone' => '9735550201', 'phones' => [
+            ['number' => '9735550201', 'type' => 'Mobile'], ['number' => '9735550202', 'type' => 'Mobile'],
+            ['number' => '9735550203', 'type' => 'Landline'], ['number' => '9735550204', 'type' => 'Landline'],
+            ['number' => '9735550205', 'type' => 'Landline'],
+        ]]);
+    phoneFakes(
+        array_fill_keys(['9735550201', '9735550202', '9735550203', '9735550204', '9735550205'], [false, false, false]),
+        ['9735550201' => ['mobile', 'active', 'GARCIA MARIA', 'CONSUMER'],
+            '9735550202' => ['mobile', 'active', 'WILLIAMSON JOHN'],       // cut at 15 characters
+            '9735550203' => ['landline', null, 'OKAFOR,M'],                // second owner, first initial
+            '9735550204' => ['landline', null, 'WIRELESS CALLER'],         // not a name
+            '9735550205' => ['landline', null, 'ACME PLUMBING', 'BUSINESS']],
+    );
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-phones", ['phones' => 5])->assertSessionHas('success');
+    $this->dncPending = false;
+    expect(checkPhonesJob())->toBe(60)->and(checkPhonesJob())->toBeNull();
+
+    $a = HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
+    expect($a->phoneCheck('9735550201')['name'])->toMatchArray(['name' => 'GARCIA MARIA', 'type' => 'consumer'])
+        ->and($a->callerNameMatch('9735550201'))->toBe('other')
+        ->and($a->callerNameMatch('9735550202'))->toBe('full')
+        ->and($a->callerNameMatch('9735550203'))->toBe('full')
+        ->and($a->callerNameMatch('9735550204'))->toBeNull()
+        ->and($a->callerNameMatch('9735550205'))->toBe('other')
+        ->and($a->dropped['phones'] ?? [])->toBe([])                       // a name never sets a number aside
+        ->and($a->jobyPhone())->toBe('9735550202')                         // the matching mobile beats the primary
+        ->and($a->jobyPhone2())->toBe('9735550203');                       // then the matching landline
+
+    // Someone else's number stays tickable and can still be picked for Joby by hand.
+    $a->update(['joby_phone' => '9735550201']);
+    expect($a->fresh()->jobyPhone())->toBe('9735550201');
+
+    $props = $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props'];
+    $phones = collect(collect($props['homes'])->firstWhere('parcel_id', $this->a->id)['detail']['phones']);
+    expect(collect($phones->firstWhere('number', '9735550201')['tags'])->pluck('label')->all())
+        ->toBe(['Not on DNC', 'Mobile · Verizon Wireless', 'Active', 'Name on line: Garcia Maria'])
+        ->and(collect($phones->firstWhere('number', '9735550203')['tags'])->pluck('label')->last())->toBe('Name matches')
+        ->and(collect($phones->firstWhere('number', '9735550204')['tags'])->pluck('label')->last())->toBe('Caller name: Wireless Caller')
+        ->and(collect($phones->firstWhere('number', '9735550205')['tags'])->pluck('label')->all())->toContain('Business line');
+});
+
+test('caller name matching: last name, truncation, initials, places and odd spellings', function () {
+    $owners = [['John', "O'Brien"], ['', '']];
+    expect(HomeOwner::nameMatch('OBRIEN JOHN', $owners))->toBe('full')
+        ->and(HomeOwner::nameMatch('OBRIEN KATHLEEN', $owners))->toBe('last')
+        ->and(HomeOwner::nameMatch('SMITH JOHN', $owners))->toBe('other')
+        ->and(HomeOwner::nameMatch('NEWARK NJ', $owners))->toBeNull()
+        ->and(HomeOwner::nameMatch('CELL PHONE NJ', $owners))->toBeNull()
+        ->and(HomeOwner::nameMatch('VAN DYKE PETER', [['Peter', 'Van Dyke']]))->toBe('full')
+        ->and(HomeOwner::nameMatch('VANDYKE P', [['Peter', 'Van Dyke']]))->toBe('full')
+        ->and(HomeOwner::nameMatch('RODRIGUEZ JOSE', [['José', 'Rodríguez']]))->toBe('full')
+        ->and(HomeOwner::nameMatch('MACDONALD-SMITH', [['Ann', 'MacDonald-Smith']]))->toBe('last')
+        ->and(HomeOwner::nameMatch('CHRISTODOULOPOU', [['Nick', 'Christodoulopoulos']]))->toBe('last');
+});
+
+test('Check phones: reassigned number runs only when turned on, on traces 31+ days old, from the trace date; a yes sets the number aside', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE']);
+    $traced = now()->subDays(40);
+    ownerOf($this->a, ['traced_at' => $traced, 'primary_phone' => '9735550301', 'phones' => [
+        ['number' => '9735550301', 'type' => 'Mobile'], ['number' => '9735550302', 'type' => 'Landline'],
+    ]]);
+    ownerOf($this->b, ['traced_at' => now()->subDays(5), 'phones' => [['number' => '9735550303', 'type' => 'Landline']]]);
+    phoneFakes(
+        array_fill_keys(['9735550301', '9735550302', '9735550303'], [false, false, false]),
+        ['9735550301' => ['mobile', 'active', null, null, 'yes'], '9735550302' => ['landline', null, null, null, 'no'],
+            '9735550303' => ['landline', null, null, null, 'no']],
+    );
+    $page = fn () => $this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props']['phoneCheck'];
+
+    // Off until Twilio approves it: no reassigned lookups.
+    expect($page())->toMatchArray(['reassigned' => 0, 'reassigned_on' => false]);
+    $this->tenant->update(['twilio_reassigned' => true]);
+    expect($page())->toMatchArray(['to_check' => 3, 'reassigned' => 2, 'reassigned_on' => true]);   // b's trace is too new
+
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-phones", ['phones' => 3])->assertSessionHas('success');
+    $this->dncPending = false;
+    expect(checkPhonesJob())->toBe(60)->and(checkPhonesJob())->toBeNull();
+
+    $reassigned = Http::recorded(fn (Request $r) => str_contains($r->url(), 'twilio') && $r['Fields'] === 'reassigned_number');
+    expect($reassigned->map(fn ($x) => substr(urldecode((string) parse_url($x[0]->url(), PHP_URL_PATH)), -10).':'.$x[0]['LastVerifiedDate'])->values()->all())
+        ->toBe(['9735550301:'.$traced->format('Ymd'), '9735550302:'.$traced->format('Ymd')]);
+    $a = HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->a->id)->first();
+    expect($a->dropped['phones'])->toBe(['9735550301'])
+        ->and($a->phoneCheck('9735550302')['reassigned'])->toMatchArray(['answer' => 'no', 'since' => $traced->toDateString()])
+        ->and($a->jobyPhone())->toBe('9735550302')
+        ->and(PhoneChecks::status($this->area))->toMatchArray(['reassigned_checked' => 2, 'reassigned_error' => null, 'set_aside' => 1]);
+    $tags = collect(collect($this->actingAs($this->office)->get("/target-areas/{$this->area->id}/owners")->viewData('page')['props']['homes'])
+        ->firstWhere('parcel_id', $this->a->id)['detail']['phones'])->firstWhere('number', '9735550301')['tags'];
+    expect(collect($tags)->pluck('label')->last())->toBe('Reassigned since '.$traced->format('M j, Y'));
+
+    // Within 31 days nothing is asked again.
+    CarbonImmutable::setTestNow(now()->addDays(20));
+    expect(app(PhoneChecks::class)->plan($this->area->fresh())['reassigned'])->toBe(0);
+});
+
+test('Check phones: if Twilio has not approved reassigned number, the run keeps going without it and says why', function () {
+    Queue::fake();
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET_KEY', 'twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET_VALUE', 'twilio_reassigned' => true]);
+    ownerOf($this->a, ['traced_at' => now()->subDays(40), 'phones' => [
+        ['number' => '9735550401', 'type' => 'Landline'], ['number' => '9735550402', 'type' => 'Landline'],
+    ]]);
+    phoneFakes(
+        array_fill_keys(['9735550401', '9735550402'], [false, false, false]),
+        ['9735550401' => ['landline', null, 'SMITH JOHN', null, null], '9735550402' => ['landline', null, 'SMITH JOHN', null, null]],
+    );
+    $this->actingAs($this->office)->post("/target-areas/{$this->area->id}/owners/check-phones", ['phones' => 2])->assertSessionHas('success');
+    $this->dncPending = false;
+    expect(checkPhonesJob())->toBe(60)->and(checkPhonesJob())->toBeNull();
+
+    // One failed reassigned lookup, never a second; caller names still saved; nothing set aside.
+    expect(Http::recorded(fn (Request $r) => str_contains($r->url(), 'twilio') && $r['Fields'] === 'reassigned_number'))->toHaveCount(1)
+        ->and(Http::recorded(fn (Request $r) => str_contains($r->url(), 'twilio') && $r['Fields'] === 'caller_name'))->toHaveCount(2);
+    $s = PhoneChecks::status($this->area);
+    expect($s['error'])->toBeNull()->and($s['names_checked'])->toBe(2)->and($s['reassigned_checked'])->toBe(0)
+        ->and($s['reassigned_error'])->toContain('may not have approved Reassigned Number');
 });
 
 test('Check phones: the DNC note and Joby lead never carry a do-not-call number', function () {
