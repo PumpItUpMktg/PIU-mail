@@ -18,6 +18,26 @@ class JobyJob extends Model
 {
     use BelongsToTenant, HasUlids;
 
+    /** Why a job matches no home (owner decision 2026-12-15: tag it, leave it out of Target Areas, fix later). */
+    public const NO_ADDRESS = 'no_address';
+
+    public const OUT_OF_AREA = 'out_of_area';
+
+    public const NO_HOMES_IN_ZIP = 'no_homes_in_zip';
+
+    public const NUMBER_NOT_FOUND = 'number_not_found';
+
+    public const STREET_DIFFERS = 'street_differs';
+
+    /** @var array<string, string> */
+    public const UNMATCHED_REASONS = [
+        self::NO_ADDRESS => 'Address, ZIP or state missing in Joby',
+        self::OUT_OF_AREA => 'State outside our service area',
+        self::NO_HOMES_IN_ZIP => 'No homes loaded for this ZIP (county not loaded)',
+        self::NUMBER_NOT_FOUND => 'House number not in the county data',
+        self::STREET_DIFFERS => 'Street name differs from the county data',
+    ];
+
     protected $guarded = ['id'];
 
     protected function casts(): array
@@ -27,6 +47,7 @@ class JobyJob extends Model
             'status_changed_at' => 'datetime', 'done_at' => 'datetime', 'dismissed_at' => 'datetime',
             'attributed_at' => 'datetime', 'revenue' => 'float', 'invoiced' => 'float', 'field_workers' => 'array',
             'name_checked_at' => 'datetime', 'neighbor_lead' => 'boolean', 'money_checked_at' => 'datetime', 'auto_area_queued_at' => 'datetime',
+            'match_checked_at' => 'datetime',
         ];
     }
 
@@ -74,6 +95,13 @@ class JobyJob extends Model
              where tenant_id = ? and w->>'id' is not null group by w->>'id' order by 2, 1",
             [$tenantId],
         ))->mapWithKeys(fn ($r) => [$r->id => ($r->first ?: 'Unnamed').' ('.substr($r->id, 0, 8).')'])->all();
+    }
+
+    public function unmatchedLabel(): ?string
+    {
+        return $this->parcel_id === null && $this->unmatched_reason !== null
+            ? (self::UNMATCHED_REASONS[$this->unmatched_reason] ?? $this->unmatched_reason)
+            : null;
     }
 
     public function oneLineAddress(): string

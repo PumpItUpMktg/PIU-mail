@@ -14,6 +14,8 @@ use Inertia\Response;
 
 /**
  * The Joby jobs inbox: finished jobs in our service area (NJ + eastern PA) ready to become Target Areas,
+ * matched to a home (owner decision 2026-12-15: a job with no home stays out; it is listed with its reason
+ * on the All jobs tab and in Administration),
  * and the leads that came from postcards. Tenant-scoped through JobyJob;
  * a tech sees only the jobs assigned to them (JobyJob::visibleTo).
  */
@@ -25,7 +27,7 @@ class JobyController extends Controller
 
         $inbox = JobyJob::query()->visibleTo($request->user())->with('brand:id,name')
             ->where('status', config('piu.joby.done_status'))->whereIn('state', ServiceArea::states())
-            ->whereNull('target_area_id')->whereNull('dismissed_at')
+            ->whereNotNull('parcel_id')->whereNull('target_area_id')->whereNull('dismissed_at')
             ->orderByDesc('done_at')->limit(200)->get()
             ->map(fn (JobyJob $j) => [
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
@@ -78,10 +80,10 @@ class JobyController extends Controller
                 'id' => $j->id, 'number' => $j->lead_number ?? $j->joby_lead_id, 'address' => $j->oneLineAddress(),
                 'status' => $j->status, 'job_type' => $j->job_type, 'tech' => $j->tech_first_name, 'brand' => $j->brand?->name,
                 'updated' => $j->joby_updated_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
-                'in_area' => ServiceArea::covers($j->state), 'matched' => $j->parcel_id !== null, 'name_check' => $j->name_check,
+                'in_area' => ServiceArea::covers($j->state), 'matched' => $j->parcel_id !== null, 'unmatched' => $j->unmatchedLabel(), 'name_check' => $j->name_check,
                 'target_area_id' => $j->target_area_id, 'hidden' => $j->dismissed_at !== null,
                 'mailing' => $j->mailing ? ['id' => $j->mailing->id, 'name' => $j->mailing->name] : null,
-                'can_target' => $j->status === config('piu.joby.done_status') && ServiceArea::covers($j->state) && $j->target_area_id === null,
+                'can_target' => $j->status === config('piu.joby.done_status') && ServiceArea::covers($j->state) && $j->parcel_id !== null && $j->target_area_id === null,
             ]);
     }
 
