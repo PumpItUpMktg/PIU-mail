@@ -337,21 +337,63 @@ class HomeOwner extends Model
     }
 
     /**
-     * The owner's mailing address is this home: same house number, same ZIP,
-     * and the street starts the same. Loose on purpose: Tracerfy writes the
-     * postal form ("102 Merry Met Dr", "100 Deer Creek Xing") where the
-     * assessor has "102 MERRYMET FARM DR" / "100 DEER CREEK CROSSING".
+     * The owner's mailing address is this home. Same house number, and either
+     * the same ZIP with the street starting the same, or the same street name
+     * with a ZIP in the same postal area (first 3 digits) and the same state.
+     * Loose on purpose: Tracerfy writes the postal form ("102 Merry Met Dr",
+     * "100 Deer Creek Xing") where the assessor has "102 MERRYMET FARM DR" /
+     * "100 DEER CREEK CROSSING". The city is never compared, and the ZIP may
+     * differ, because the post office town and ZIP often aren't the township's
+     * (a Buckingham, PA home gets mail as Doylestown 18902), and our site ZIP
+     * comes from the Census ZIP map, not the post office.
      */
     public function livesAt(Parcel $parcel): bool
     {
         [$mailNo, $mailStreet] = self::splitStreet($this->mail_address);
         [$siteNo, $siteStreet] = self::splitStreet($parcel->site_address);
         $zip = fn (?string $z) => substr((string) preg_replace('/\D/', '', (string) $z), 0, 5);
+        $mailZip = $zip($this->mail_zip);
+        $siteZip = $zip($parcel->site_zip);
+        if ($mailNo === '' || $mailNo !== $siteNo || $mailStreet === '' || $siteStreet === ''
+            || strlen($mailZip) !== 5 || strlen($siteZip) !== 5) {
+            return false;
+        }
+        if ($mailZip === $siteZip && substr($mailStreet, 0, 5) === substr($siteStreet, 0, 5)) {
+            return true;
+        }
+        $state = fn (?string $s) => strtoupper(trim((string) $s));
+        $sameState = $state($this->mail_state) === '' || $state($parcel->state) === '' || $state($this->mail_state) === $state($parcel->state);
+        $name = self::streetName($this->mail_address);
 
-        return $mailNo !== '' && $mailNo === $siteNo
-            && strlen($zip($this->mail_zip)) === 5 && $zip($this->mail_zip) === $zip($parcel->site_zip)
-            && $mailStreet !== '' && $siteStreet !== ''
-            && substr($mailStreet, 0, 5) === substr($siteStreet, 0, 5);
+        return $sameState && substr($mailZip, 0, 3) === substr($siteZip, 0, 3)
+            && $name !== '' && $name === self::streetName($parcel->site_address);
+    }
+
+    /** Street suffixes dropped from a street name, long and postal forms. */
+    private const SUFFIXES = ['ST', 'STREET', 'STR', 'AVE', 'AVENUE', 'AV', 'RD', 'ROAD', 'DR', 'DRIVE', 'LN', 'LANE', 'CT', 'COURT',
+        'PL', 'PLACE', 'BLVD', 'BOULEVARD', 'TER', 'TERR', 'TERRACE', 'CIR', 'CIRCLE', 'PKWY', 'PARKWAY', 'HWY', 'HIGHWAY', 'WAY',
+        'TRL', 'TRAIL', 'XING', 'CROSSING', 'PIKE', 'TPKE', 'TURNPIKE', 'SQ', 'SQUARE', 'LOOP', 'PATH', 'RUN', 'ROW', 'ALY', 'ALLEY'];
+
+    /**
+     * The street's name alone, for an exact compare: "102 N. Main Street Apt 2"
+     * -> "MAIN". House number, leading direction, unit and suffix dropped.
+     */
+    public static function streetName(?string $street): string
+    {
+        $s = strtoupper(trim((string) $street));
+        $s = (string) preg_replace('/\s+(APT|UNIT|STE|SUITE|#)\b.*$|\s*#.*$/', '', $s);
+        if (! preg_match('/^\d+[A-Z]?\s+(.*)$/', $s, $m)) {
+            return '';
+        }
+        $words = array_values(array_filter(preg_split('/\s+/', (string) preg_replace('/[^A-Z0-9 ]/', ' ', str_replace(['.', "'"], '', $m[1]))) ?: [], fn ($w) => $w !== ''));
+        if (count($words) > 1 && in_array($words[0], ['N', 'S', 'E', 'W', 'NORTH', 'SOUTH', 'EAST', 'WEST'], true)) {
+            array_shift($words);
+        }
+        if (count($words) > 1 && in_array($words[count($words) - 1], self::SUFFIXES, true)) {
+            array_pop($words);
+        }
+
+        return implode('', $words);
     }
 
     /** "102 Merry Met Dr" -> ["102", "MERRYMETDR"] (house number, street letters). */

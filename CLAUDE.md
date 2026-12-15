@@ -666,3 +666,7 @@ php artisan piu:check-joby             # Joby key, statuses, recent jobs per com
 
 Tests need a Postgres with PostGIS: database `piu_mail_test` (see `phpunit.xml`).
 CI runs them on the `postgis/postgis` service container.
+
+## Owner-occupied and door delivery (owner decision 2026-12-15)
+- `HomeOwner::livesAt` never compares city. Same house number, plus either the same ZIP with the street starting the same, or the same full street name (suffix, direction and unit dropped) with the same state and the same first 3 ZIP digits. Our site ZIP is the Census ZIP map's, so it can differ from the post office ZIP on the owner's mail (Buckingham PA 18912 vs Doylestown 18902).
+- Before each live postcard, Lob's ZIP type, record type and carrier route type are saved on the recipient. A PO Box-only ZIP, or PO Box or general delivery, is held as `no_door_delivery`: not mailed, not charged, not counted toward the 90-day cap.

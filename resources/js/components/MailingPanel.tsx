@@ -112,7 +112,7 @@ export default function MailingPanel(props: {
                                             {(estimate.blocked.county_off ?? 0) > 0 && `, ${estimate.blocked.county_off} in a county where mailing isn't switched on yet`}.
                                         </div>
                                     )}
-                                    <div className="mt-1 text-xs text-slate-500">Homes Lob finds undeliverable are skipped and not charged.</div>
+                                    <div className="mt-1 text-xs text-slate-500">Homes Lob finds undeliverable, or with no delivery to the door (PO Box-only ZIPs), are skipped and not charged.</div>
                                 </div>
                             )}
                             {errors.mailing && <p className="text-red-700">{errors.mailing}</p>}
@@ -147,6 +147,7 @@ export default function MailingPanel(props: {
                                 {STATUS[m.status] ?? m.status} · {m.mail_date} · {m.size?.replace('x', '×')} · {m.counts.submitted ?? 0} sent
                                 {(m.counts.pending ?? 0) > 0 && `, ${m.counts.pending} waiting`}
                                 {(m.counts.undeliverable ?? 0) > 0 && `, ${m.counts.undeliverable} undeliverable`}
+                                {(m.counts.no_door_delivery ?? 0) > 0 && `, ${m.counts.no_door_delivery} held (no door delivery)`}
                                 {(m.counts.failed ?? 0) > 0 && `, ${m.counts.failed} failed`}
                             </div>
                         </li>
