@@ -3,6 +3,7 @@
 use App\Enums\Role;
 use App\Enums\TargetAreaStatus;
 use App\Jobs\CheckOwnerEmails;
+use App\Jobs\CheckOwnerPhones;
 use App\Jobs\CreateAutoTargetArea;
 use App\Jobs\PrepareAutoTargetArea;
 use App\Jobs\SubmitTracerfyTrace;
@@ -16,6 +17,7 @@ use App\Models\Tenant;
 use App\Models\TracerfyTrace;
 use App\Models\User;
 use App\Owners\EmailChecks;
+use App\Owners\PhoneChecks;
 use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
 use App\TargetAreas\AutoTargetAreas;
@@ -23,6 +25,7 @@ use App\TargetAreas\SeedResolver;
 use App\TargetAreas\TargetAreaBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -224,7 +227,7 @@ function autoArea(): TargetArea
 
 function prepare(TargetArea $area): void
 {
-    (new PrepareAutoTargetArea($area->id))->handle(app(TracerfyTraces::class), app(EmailChecks::class), app(CurrentTenant::class));
+    (new PrepareAutoTargetArea($area->id))->handle(app(TracerfyTraces::class), app(EmailChecks::class), app(PhoneChecks::class), app(CurrentTenant::class));
 }
 
 test('preparing: no Tracerfy or ZeroBounce key means both steps are skipped with a note, and nothing is sent', function () {
@@ -233,7 +236,8 @@ test('preparing: no Tracerfy or ZeroBounce key means both steps are skipped with
     prepare($area);
 
     expect($area->fresh()->auto_steps['trace'])->toMatchArray(['state' => 'skipped', 'note' => 'No Tracerfy API key is saved for this company (admin > Tenants).'])
-        ->and($area->fresh()->auto_steps['emails'])->toMatchArray(['state' => 'skipped', 'note' => 'The traced owners have no emails to check.']);
+        ->and($area->fresh()->auto_steps['emails'])->toMatchArray(['state' => 'skipped', 'note' => 'The traced owners have no emails to check.'])
+        ->and($area->fresh()->auto_steps['phones'])->toMatchArray(['state' => 'skipped', 'note' => 'The traced owners have no phones to check.']);
     Http::assertNothingSent();
     Queue::assertNotPushed(SubmitTracerfyTrace::class);
 });
@@ -266,9 +270,25 @@ test('preparing: starts the owner trace once, waits for it, then starts the emai
     Queue::assertPushed(CheckOwnerEmails::class, 1);
     Http::assertNothingSent();
 
-    // A later look does nothing more.
+    // While the email check runs, the phone check waits (both save to the same owners).
     prepare($area);
     Queue::assertPushed(CheckOwnerEmails::class, 1);
+    expect($area->fresh()->auto_steps)->not->toHaveKey('phones');
+
+    // Email check done; the owner has a phone and Twilio is set up: the phone check starts, once.
+    Cache::put("zerobounce:area:{$area->id}", ['state' => 'done']);
+    HomeOwner::withoutGlobalScopes()->where('parcel_id', $this->near[0]->id)->update(['phones' => json_encode([['number' => '9735550101', 'type' => 'Mobile']])]);
+    $this->tenant->update(['twilio_api_key' => 'SK_TEST', 'twilio_api_secret' => 'tw_SECRET']);
+    prepare($area);
+    expect($area->fresh()->auto_steps['emails']['state'])->toBe('done')
+        ->and($area->fresh()->auto_steps['phones'])->toMatchArray(['state' => 'started', 'count' => 1]);
+    Queue::assertPushed(CheckOwnerPhones::class, 1);
+    Http::assertNothingSent();
+
+    prepare($area);
+    Queue::assertPushed(CheckOwnerPhones::class, 1);
+    $props = $this->actingAs($this->office)->get("/target-areas/{$area->id}")->viewData('page')['props'];
+    expect($props['area']['auto']['phones'])->toContain('Checking 1 phones');
 });
 
 test('preparing: waits while another area is being traced, and gives up after 12 hours', function () {

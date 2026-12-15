@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\TargetArea;
 use App\Models\TracerfyTrace;
 use App\Owners\EmailChecks;
+use App\Owners\PhoneChecks;
 use App\Owners\TracerfyClient;
 use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
@@ -15,7 +16,8 @@ use InvalidArgumentException;
 
 /**
  * After an automatic Target Area is made: trace its owners with Tracerfy, then
- * check their emails with ZeroBounce. Each step is started once, the same way
+ * check their emails with ZeroBounce, then (once that has finished, since both
+ * save to the same owners) check their phones: Tracerfy DNC, then Twilio. Each step is started once, the same way
  * Office's confirm press starts it (the spending jobs are never retried).
  * While another trace runs for the company, this waits its turn. A step that
  * can't run (no key, nothing to send, practice mode) is noted on the area and
@@ -32,7 +34,7 @@ class PrepareAutoTargetArea implements ShouldQueue
 
     public function __construct(public string $areaId) {}
 
-    public function handle(TracerfyTraces $traces, EmailChecks $checks, CurrentTenant $tenant): void
+    public function handle(TracerfyTraces $traces, EmailChecks $checks, PhoneChecks $phones, CurrentTenant $tenant): void
     {
         $area = TargetArea::withoutGlobalScopes()->find($this->areaId);
         if ($area === null || $area->auto_steps === null) {
@@ -40,13 +42,13 @@ class PrepareAutoTargetArea implements ShouldQueue
         }
         $tenant->set($area->tenant_id);
         try {
-            $this->step($area, $traces, $checks);
+            $this->step($area, $traces, $checks, $phones);
         } finally {
             $tenant->clear();
         }
     }
 
-    private function step(TargetArea $area, TracerfyTraces $traces, EmailChecks $checks): void
+    private function step(TargetArea $area, TracerfyTraces $traces, EmailChecks $checks, PhoneChecks $phones): void
     {
         $steps = (array) $area->auto_steps;
         $now = now()->toIso8601String();
@@ -91,6 +93,30 @@ class PrepareAutoTargetArea implements ShouldQueue
                 $steps['emails'] = ['state' => 'started', 'count' => $n, 'at' => $now];
             } catch (InvalidArgumentException $e) {
                 $steps['emails'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
+            }
+            $this->save($area, $steps);
+        }
+
+        if (($steps['emails']['state'] ?? null) === 'started') {
+            if (in_array(EmailChecks::status($area)['state'] ?? null, ['queued', 'running'], true)) {
+                $this->again($area);
+
+                return;
+            }
+            $steps['emails']['state'] = 'done';
+            $this->save($area, $steps);
+        }
+
+        if (! isset($steps['phones'])) {
+            $count = $phones->plan($area)['count'];
+            try {
+                if ($count === 0) {
+                    throw new InvalidArgumentException('The traced owners have no phones to check.');
+                }
+                $n = $phones->start($area, $count);
+                $steps['phones'] = ['state' => 'started', 'count' => $n, 'at' => $now];
+            } catch (InvalidArgumentException $e) {
+                $steps['phones'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
             }
             $this->save($area, $steps);
         }

@@ -26,7 +26,7 @@ class TenantForm
                 TextInput::make('slug')
                     ->required(),
                 Section::make('Tracerfy')
-                    ->description('Tracerfy API key, used by "Trace owners" on a Target Area (spends credits only when Office confirms). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->description('Tracerfy API key, used by "Trace owners" and the DNC step of "Check phones" (spends credits only when Office confirms or an automatic Target Area runs). Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
                         TextInput::make('tracerfy_api_key')
                             ->label('Tracerfy API key')
@@ -37,13 +37,31 @@ class TenantForm
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),
                 Section::make('ZeroBounce')
-                    ->description('ZeroBounce API key, used by "Check emails" on Review owner names (spends credits only when Office confirms). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->description('ZeroBounce API key, used by "Check emails" on Review owner names (spends credits only when Office confirms or an automatic Target Area runs). Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
                         TextInput::make('zerobounce_api_key')
                             ->label('ZeroBounce API key')
                             ->password()
                             ->autocomplete('off')
                             ->placeholder(fn (?Tenant $record) => $record && filled($record->zerobounce_api_key) ? '•••••••• saved' : 'API key from zerobounce.net')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                    ]),
+                Section::make('Twilio')
+                    ->description('Twilio API key SID and secret (an Account SID and Auth Token also work), used by "Check phones" on Review owner names for line type and line status (spends money only when Office confirms or an automatic Target Area runs). Stored encrypted; never shown again. Leave blank to keep the current values.')
+                    ->schema([
+                        TextInput::make('twilio_api_key')
+                            ->label('Twilio API key SID (or Account SID)')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->twilio_api_key) ? '•••••••• saved' : 'SK… or AC…')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                        TextInput::make('twilio_api_secret')
+                            ->label('Twilio API key secret (or Auth Token)')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->twilio_api_secret) ? '•••••••• saved' : 'Secret shown once by Twilio')
                             ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),

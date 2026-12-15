@@ -15,10 +15,10 @@ class Tenant extends Model
     use HasFactory, HasUlids;
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
-        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key'];
+        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret'];
 
-    /** The Joby, Tracerfy and ZeroBounce keys are encrypted at rest and never serialized. */
-    protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key'];
+    /** The Joby, Tracerfy, ZeroBounce and Twilio keys are encrypted at rest and never serialized. */
+    protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret'];
 
     /** A new company gets automatic Target Areas for jobs finished from now on (same rule as the migration). */
     protected static function booted(): void
@@ -35,6 +35,8 @@ class Tenant extends Model
             'auto_areas_since' => 'datetime',
             'tracerfy_api_key' => 'encrypted',
             'zerobounce_api_key' => 'encrypted',
+            'twilio_api_key' => 'encrypted',
+            'twilio_api_secret' => 'encrypted',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
             'joby_last_sync_at' => 'datetime',
@@ -79,6 +81,24 @@ class Tenant extends Model
         $fallback = (string) config('piu.zerobounce.key');
 
         return $fallback !== '' && $this->slug === config('piu.zerobounce.fallback_tenant') ? $fallback : null;
+    }
+
+    /**
+     * This company's Twilio key SID and secret (an Account SID and Auth Token
+     * work the same way), or null unless both are saved. TWILIO_API_KEY and
+     * TWILIO_API_SECRET only for TWILIO_FALLBACK_TENANT (same rule as Joby).
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public function twilioCredentials(): ?array
+    {
+        if (filled($this->twilio_api_key) && filled($this->twilio_api_secret)) {
+            return [(string) $this->twilio_api_key, (string) $this->twilio_api_secret];
+        }
+        $key = (string) config('piu.phone_checks.twilio_key');
+        $secret = (string) config('piu.phone_checks.twilio_secret');
+
+        return $key !== '' && $secret !== '' && $this->slug === config('piu.phone_checks.fallback_tenant') ? [$key, $secret] : null;
     }
 
     /** @return HasMany<Brand, $this> */

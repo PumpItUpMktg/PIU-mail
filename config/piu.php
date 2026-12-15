@@ -144,6 +144,24 @@ return [
         'recheck_days' => (int) env('ZEROBOUNCE_RECHECK_DAYS', 90),
     ],
 
+    // "Check phones" (owner decision 2026-12-15): Tracerfy's DNC scrub first
+    // (1 credit = 2 cents per phone; federal + state DNC and known litigators),
+    // then Twilio Lookup on the clean numbers only: line type (0.8 cents) and,
+    // for mobiles, line status (0.7 cents). Each company's Twilio API key SID +
+    // secret (or Account SID + Auth Token) is saved in admin > Tenants;
+    // TWILIO_API_KEY/SECRET only for TWILIO_FALLBACK_TENANT.
+    'phone_checks' => [
+        'twilio_base_url' => env('TWILIO_LOOKUP_BASE_URL', 'https://lookups.twilio.com'),
+        'twilio_key' => env('TWILIO_API_KEY'),
+        'twilio_secret' => env('TWILIO_API_SECRET'),
+        'fallback_tenant' => env('TWILIO_FALLBACK_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
+        'dnc_recheck_days' => (int) env('PIU_DNC_RECHECK_DAYS', 31),     // DNC lists change; FTC rule is 31 days
+        'recheck_days' => (int) env('PIU_PHONE_RECHECK_DAYS', 90),       // line type and status
+        'cost_cents' => ['dnc' => 2.0, 'line' => 0.8, 'status' => 0.7],  // for the confirm box only
+        'wait_seconds' => 60,      // between looks at Tracerfy's DNC queue
+        'max_wait_hours' => 6,     // then the run stops with a note (the DNC list is never resent)
+    ],
+
     // Where the create map opens. All map imagery is Google (services.google_maps).
     'map' => [
         'center' => [(float) env('PIU_MAP_CENTER_LAT', 40.86), (float) env('PIU_MAP_CENTER_LNG', -74.48)],
