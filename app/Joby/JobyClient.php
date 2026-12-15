@@ -86,6 +86,53 @@ final class JobyClient
     }
 
     /**
+     * Ids of the leads whose phone is this number, newest first. Joby's phone
+     * filter is an exact match on the text as saved, so the common ways of
+     * writing a US number are each tried (the API docs don't say which Joby
+     * keeps). Only ids are kept.
+     *
+     * @return list<string>
+     */
+    public function leadIdsByPhone(string $tenDigits): array
+    {
+        $a = substr($tenDigits, 0, 3);
+        $b = substr($tenDigits, 3, 3);
+        $c = substr($tenDigits, 6);
+        $ids = [];
+        foreach (["+1{$tenDigits}", $tenDigits, "({$a}) {$b}-{$c}", "{$a}-{$b}-{$c}", "1{$tenDigits}"] as $format) {
+            foreach ((array) $this->get('leads', ['phone' => $format, 'limit' => 50])->json('data', []) as $lead) {
+                if (isset($lead['id'])) {
+                    $ids[(string) $lead['id']] = true;
+                }
+            }
+        }
+
+        return array_keys($ids);
+    }
+
+    /**
+     * Set some of a lead's custom fields, keeping its others (the lead is read
+     * first, so a PATCH that replaces the whole object can't wipe them).
+     *
+     * @param  array<string, string>  $fields
+     */
+    public function setLeadFields(string $id, array $fields): void
+    {
+        $current = [];
+        foreach ((array) ($this->lead($id)['custom_fields'] ?? []) as $k => $v) {
+            if (is_int($k) && is_array($v)) {
+                $name = (string) ($v['name'] ?? $v['key'] ?? $v['label'] ?? '');
+                if ($name !== '') {
+                    $current[$name] = $v['value'] ?? null;
+                }
+            } else {
+                $current[(string) $k] = $v;
+            }
+        }
+        $this->send('patch', 'leads/'.rawurlencode($id), ['custom_fields' => array_merge($current, $fields)]);
+    }
+
+    /**
      * The client's first and last name, for the owner-name check only.
      *
      * @param  array<string, mixed>  $lead

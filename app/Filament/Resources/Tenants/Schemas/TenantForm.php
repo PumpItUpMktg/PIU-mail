@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Tenants\Schemas;
 
 use App\Models\Brand;
 use App\Models\Tenant;
+use App\Sms\TextIn;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -69,8 +70,39 @@ class TenantForm
                             ->label('Check reassigned numbers')
                             ->helperText('Turn on only after Twilio approves Reassigned Number for this account. Runs on phones traced 31 or more days ago, about 2 cents each.'),
                     ]),
+                Section::make('Text-in (SMS)')
+                    ->description('The toll-free Twilio number printed on postcards. A neighbor who texts the keyword is signed up for texts, gets the confirmation text and is marked ok_to_text = Yes on their Joby lead (a new "Text-in" lead if none has the phone). In Twilio, set the number\'s "A message comes in" webhook to POST '.url('/webhooks/twilio/sms').'. Twilio itself answers STOP and HELP.')
+                    ->schema([
+                        TextInput::make('sms_number')
+                            ->label('Toll-free number')
+                            ->placeholder('+18885550123')
+                            ->unique(ignoreRecord: true)
+                            ->dehydrateStateUsing(fn (?string $state) => filled($state) ? TextIn::e164($state) : null),
+                        TextInput::make('sms_sender')
+                            ->label('Sender name')
+                            ->placeholder('Sump Pump Gurus')
+                            ->maxLength(60)
+                            ->helperText('Starts every reply, as registered with Twilio. Blank = the company name.'),
+                        TextInput::make('sms_keywords')
+                            ->label('Keywords')
+                            ->placeholder('PUMP')
+                            ->maxLength(120)
+                            ->helperText('Comma list. The whole text must be the word (any case). Blank = PUMP.'),
+                        TextInput::make('sms_forward_email')
+                            ->label('Email replies to')
+                            ->email()
+                            ->helperText('Texts that aren\'t a keyword, STOP or HELP are emailed here.'),
+                        TextInput::make('twilio_auth_token')
+                            ->label('Twilio Auth Token')
+                            ->password()
+                            ->autocomplete('off')
+                            ->placeholder(fn (?Tenant $record) => $record && filled($record->twilio_auth_token) ? '•••••••• saved' : 'From the Twilio console (checks each text is really from Twilio)')
+                            ->helperText('Not needed if the Twilio key above is an Account SID (AC…) with its Auth Token.')
+                            ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
+                            ->dehydrated(fn (?string $state) => filled($state)),
+                    ]),
                 Section::make('Joby')
-                    ->description('Read-only Joby API key (leads, invoices, settings). Stored encrypted; never shown again. Leave blank to keep the current key.')
+                    ->description('Joby API key: reads leads, invoices and settings; "Add to Joby" and text-in also create and update leads. Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
                         TextInput::make('joby_api_key')
                             ->label('Joby API key')

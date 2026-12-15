@@ -15,10 +15,11 @@ class Tenant extends Model
     use HasFactory, HasUlids;
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
-        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_reassigned'];
+        'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_reassigned',
+        'sms_number', 'sms_sender', 'sms_keywords', 'sms_forward_email', 'twilio_auth_token'];
 
     /** The Joby, Tracerfy, ZeroBounce and Twilio keys are encrypted at rest and never serialized. */
-    protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret'];
+    protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_auth_token'];
 
     /** A new company gets automatic Target Areas for jobs finished from now on (same rule as the migration). */
     protected static function booted(): void
@@ -38,6 +39,7 @@ class Tenant extends Model
             'twilio_api_key' => 'encrypted',
             'twilio_api_secret' => 'encrypted',
             'twilio_reassigned' => 'boolean',
+            'twilio_auth_token' => 'encrypted',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
             'joby_last_sync_at' => 'datetime',
@@ -115,6 +117,38 @@ class Tenant extends Model
 
         return (bool) $this->twilio_reassigned
             || ((bool) config('piu.phone_checks.reassigned') && $this->slug === config('piu.phone_checks.fallback_tenant'));
+    }
+
+    /**
+     * The Auth Token that checks Twilio's signature on incoming texts: the one
+     * saved in admin, else the secret when the saved Twilio key is an Account
+     * SID (AC…), else TWILIO_AUTH_TOKEN for TWILIO_FALLBACK_TENANT only.
+     */
+    public function twilioAuthToken(): ?string
+    {
+        if (filled($this->twilio_auth_token)) {
+            return (string) $this->twilio_auth_token;
+        }
+        if (str_starts_with((string) $this->twilio_api_key, 'AC') && filled($this->twilio_api_secret)) {
+            return (string) $this->twilio_api_secret;
+        }
+        $fallback = (string) config('piu.sms.auth_token');
+
+        return $fallback !== '' && $this->slug === config('piu.phone_checks.fallback_tenant') ? $fallback : null;
+    }
+
+    /** @return list<string> keywords that sign a phone up, upper case (blank = PUMP) */
+    public function smsKeywords(): array
+    {
+        $words = array_values(array_filter(array_map(fn ($w) => strtoupper(trim($w)), explode(',', (string) $this->sms_keywords))));
+
+        return $words !== [] ? $words : (array) config('piu.sms.keywords');
+    }
+
+    /** The name every reply starts with (carriers require it): the sender set in admin, else the company name. */
+    public function smsSender(): string
+    {
+        return filled($this->sms_sender) ? trim((string) $this->sms_sender) : (string) $this->name;
     }
 
     /** @return HasMany<Brand, $this> */
