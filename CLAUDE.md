@@ -553,6 +553,20 @@ data migration + TenantSeeder; per-service-type rules optional).
   (`ResolveCurrentTenant`). Techs still can't approve or send.
 - `piu:check-joby` (key source, statuses incl. "Done", jobs changed in 7 days,
   default brand); `piu:status` shows each company's last Joby sync or error.
+- **Jobs with no home (owner decision 2026-12-15):** "tag them, don't include
+  them in potential target areas, keep a log for admin, address later".
+  `App\Joby\JobParcelMatcher` sets `joby_jobs.unmatched_reason` +
+  `match_checked_at` whenever it looks a job up: `no_address` (address, ZIP or
+  state blank), `out_of_area`, `no_homes_in_zip` (county not loaded),
+  `number_not_found`, `street_differs` (labels: `JobyJob::UNMATCHED_REASONS`).
+  Only indexed lookups on the job's ZIP. Unmatched jobs never reach the inbox,
+  the dashboard or automatic Target Areas (all require `parcel_id`); the All
+  jobs tab shows the reason. `JobySync::recheckUnmatched` looks up again
+  `piu.joby.match_recheck.per_run` (25) unchecked or older-than-7-day misses
+  per sync (tags old jobs, finds homes after a county loads), without touching
+  `updated_at`. Admin > Tenancy > **Unmatched Joby jobs** lists them (all
+  companies, filter by reason): "Check again" per job now; "Check all again"
+  only clears `match_checked_at` so the sync works through them.
 
 ## Pennsylvania (added 2026-12-03)
 

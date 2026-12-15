@@ -78,6 +78,11 @@ return [
         'fallback_tenant' => env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing'),
         'done_status' => 'Done',
         'attribution_days' => (int) env('PIU_ATTRIBUTION_DAYS', 180),
+        // Jobs with no home are looked up again this many per sync, every this many days.
+        'match_recheck' => [
+            'per_run' => (int) env('PIU_JOBY_MATCH_RECHECK_PER_RUN', 25),
+            'days' => (int) env('PIU_JOBY_MATCH_RECHECK_DAYS', 7),
+        ],
         // Mailed neighbors pushed into Joby as LEADS (owner decision 2026-12-12:
         // "Leads, we will follow up"). Needs a key that can create leads. The
         // tags are LEAD custom fields in Joby (keys the owner made 2026-12-12).

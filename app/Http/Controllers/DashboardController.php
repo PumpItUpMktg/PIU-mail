@@ -47,7 +47,7 @@ class DashboardController extends Controller
 
         $jobs = JobyJob::query()->visibleTo($user)
             ->where('status', config('piu.joby.done_status'))->whereIn('state', ServiceArea::states())
-            ->whereNull('target_area_id')->whereNull('dismissed_at');
+            ->whereNotNull('parcel_id')->whereNull('target_area_id')->whereNull('dismissed_at');
 
         $since = now()->subDays(90);
         $fromPostcards = JobyJob::query()->visibleTo($user)->whereNotNull('attribution')->where('joby_created_at', '>=', $since);

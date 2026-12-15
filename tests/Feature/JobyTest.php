@@ -4,6 +4,8 @@ use App\Enums\MailingStatus;
 use App\Enums\Role;
 use App\Enums\SeedType;
 use App\Filament\Resources\Tenants\Pages\EditTenant;
+use App\Filament\Resources\UnmatchedJobyJobs\Pages\ListUnmatchedJobyJobs;
+use App\Jobs\CreateAutoTargetArea;
 use App\Joby\JobyClient;
 use App\Joby\JobySync;
 use App\Models\Brand;
@@ -20,6 +22,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -437,4 +440,83 @@ test('brands: an archived brand leaves every picker; with one active brand the a
     // a super admin sees brands only when some company has several active ones
     $admin = User::factory()->create(['tenant_id' => null, 'role' => Role::SuperAdmin]);
     $this->actingAs($admin)->get('/')->assertInertia(fn (Assert $p) => $p->where('auth.showBrands', false));
+});
+
+test('a job with no home is tagged with why, and stays out of the inbox, the dashboard and automatic Target Areas', function () {
+    Queue::fake();
+    $this->tenant->forceFill(['auto_areas_since' => now()->subDays(10)])->save();
+    fakeJoby([[
+        jobyLead(['id' => 'lead_ok']),
+        jobyLead(['id' => 'lead_street', 'address' => '14 South Main Street']),          // 14 is there, on another street
+        jobyLead(['id' => 'lead_number', 'address' => '99 North Main Street']),          // no 99 in that ZIP
+        jobyLead(['id' => 'lead_zip', 'address' => '7 Oak Rd', 'postal_code' => '07960']), // no homes loaded there
+        jobyLead(['id' => 'lead_ny', 'state' => 'NY', 'address' => '1 Broadway', 'postal_code' => '10004']),
+        jobyLead(['id' => 'lead_blank', 'address' => '']),
+    ]], ['lead_ok' => [['total_price' => 5000, 'remaining_balance' => 0]], 'lead_street' => [['total_price' => 5000, 'remaining_balance' => 0]]]);
+
+    app(JobySync::class)->sync($this->tenant->fresh());
+
+    $reason = fn (string $id) => JobyJob::withoutGlobalScopes()->where('joby_lead_id', $id)->first();
+    expect($reason('lead_ok')->parcel_id)->toBe($this->home->id)
+        ->and($reason('lead_ok')->unmatched_reason)->toBeNull()
+        ->and($reason('lead_street')->unmatched_reason)->toBe(JobyJob::STREET_DIFFERS)
+        ->and($reason('lead_number')->unmatched_reason)->toBe(JobyJob::NUMBER_NOT_FOUND)
+        ->and($reason('lead_zip')->unmatched_reason)->toBe(JobyJob::NO_HOMES_IN_ZIP)
+        ->and($reason('lead_ny')->unmatched_reason)->toBe(JobyJob::OUT_OF_AREA)
+        ->and($reason('lead_blank')->unmatched_reason)->toBe(JobyJob::NO_ADDRESS)
+        ->and($reason('lead_street')->match_checked_at)->not->toBeNull();
+
+    $this->actingAs($this->office)->get('/joby')->assertInertia(fn (Assert $p) => $p->has('inbox', 1)->where('inbox.0.id', $reason('lead_ok')->id));
+    $this->actingAs($this->office)->get('/')->assertInertia(fn (Assert $p) => $p->where('stats.jobs', 1)->has('jobs', 1));
+    $this->actingAs($this->office)->get('/joby?tab=all&q=South')->assertInertia(fn (Assert $p) => $p
+        ->where('all.data.0.unmatched', 'Street name differs from the county data')->where('all.data.0.can_target', false));
+
+    Queue::assertPushed(CreateAutoTargetArea::class, 1);
+    Queue::assertPushed(CreateAutoTargetArea::class, fn ($job) => $job->jobyJobId === $reason('lead_ok')->id);
+});
+
+test('jobs with no home are checked again a few per sync, and match once their county is loaded', function () {
+    config(['piu.joby.match_recheck.per_run' => 1]);
+    fakeJoby([[jobyLead(['id' => 'lead_zip', 'address' => '7 Oak Rd', 'postal_code' => '07960'])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $job = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_zip')->first();
+    expect($job->unmatched_reason)->toBe(JobyJob::NO_HOMES_IN_ZIP);
+
+    $oak = makeParcel(40.80, -74.48, ['site_address' => '7 OAK RD']);
+    DB::table('parcels')->where('id', $oak->id)->update(['site_zip' => '07960']);
+
+    // Checked just now: left alone until recheck days pass.
+    expect(app(JobySync::class)->recheckUnmatched($this->tenant))->toBe(0)
+        ->and(DB::table('joby_jobs')->where('id', $job->id)->value('parcel_id'))->toBeNull();
+
+    // A job from before this change (never checked) is picked up on the next run.
+    DB::table('joby_jobs')->where('id', $job->id)->update(['match_checked_at' => null, 'unmatched_reason' => null]);
+    $before = DB::table('joby_jobs')->where('id', $job->id)->value('updated_at');
+    expect(app(JobySync::class)->recheckUnmatched($this->tenant))->toBe(1);
+    $row = DB::table('joby_jobs')->where('id', $job->id)->first();
+    expect($row->parcel_id)->toBe($oak->id)->and($row->unmatched_reason)->toBeNull()->and($row->updated_at)->toBe($before);
+});
+
+test('Administration lists unmatched Joby jobs with the reason; Check again finds the home once it is loaded', function () {
+    fakeJoby([[jobyLead(['id' => 'lead_ok']), jobyLead(['id' => 'lead_zip', 'lead_number' => '7007', 'address' => '7 Oak Rd', 'postal_code' => '07960'])]]);
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $missing = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_zip')->first();
+    $matched = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_ok')->first();
+
+    $this->actingAs($this->office)->get('/admin/unmatched-joby-jobs')->assertForbidden();
+
+    $admin = User::factory()->superAdmin()->create();
+    $this->actingAs($admin)->get('/admin/unmatched-joby-jobs')->assertOk()
+        ->assertSee('7 Oak Rd')->assertSee('No homes loaded for this ZIP');
+
+    app(CurrentTenant::class)->bypass();
+    $oak = makeParcel(40.80, -74.48, ['site_address' => '7 OAK RD']);
+    DB::table('parcels')->where('id', $oak->id)->update(['site_zip' => '07960']);
+
+    Livewire\Livewire::test(ListUnmatchedJobyJobs::class)
+        ->assertCanSeeTableRecords([$missing])
+        ->assertCanNotSeeTableRecords([$matched])
+        ->callTableAction('checkAgain', $missing);
+
+    expect(DB::table('joby_jobs')->where('id', $missing->id)->value('parcel_id'))->toBe($oak->id);
 });

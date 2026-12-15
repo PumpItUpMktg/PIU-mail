@@ -12,7 +12,6 @@ use App\Models\Suppression;
 use App\Models\Tenant;
 use App\Owners\NameCheck;
 use App\Support\ServiceArea;
-use App\TargetAreas\SeedResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -25,6 +24,8 @@ use Throwable;
  *    (NameCheck; only the result is kept) and marks leads PIU-mail itself
  *    created for mailed neighbors (`neighbor_lead`);
  *  - matches jobs in our service area (NJ + eastern PA) to our parcel (the "Joby jobs" inbox seeds);
+ *    a job with no home is tagged with the reason (JobParcelMatcher) and left out
+ *    of the inbox and automatic Target Areas; a few are checked again each run;
  *  - attributes NEW leads to a postcard: the address matches a home the company
  *    mailed (any brand) within attribution_days before the lead was created,
  *    or the lead's ad/job source says "postcard";
@@ -42,9 +43,9 @@ final class JobySync
     /** Attributed jobs whose money is re-checked per run (oldest check first). */
     private const REVENUE_REFRESH_LIMIT = 100;
 
-    public function __construct(private readonly SeedResolver $resolver) {}
+    public function __construct(private readonly JobParcelMatcher $matcher) {}
 
-    /** @return array{seen: int, new: int, done: int, attributed: int, auto_areas?: int} */
+    /** @return array{seen: int, new: int, done: int, attributed: int, rematched?: int, auto_areas?: int} */
     public function sync(Tenant $tenant, ?JobyClient $client = null, bool $full = false): array
     {
         $key = $tenant->jobyKey();
@@ -82,6 +83,7 @@ final class JobySync
                 ->where('updated_at', '<', now()->subDay())->orderBy('updated_at')->limit(self::REVENUE_REFRESH_LIMIT)
                 ->get()->each(fn (JobyJob $j) => $this->refreshMoney($j, $client));
 
+            $stats['rematched'] = $this->recheckUnmatched($tenant);
             $stats['auto_areas'] = $this->queueAutoAreas($tenant, $client);
 
             $tenant->forceFill(['joby_synced_until' => $highWater ?? now(), 'joby_last_sync_at' => now(), 'joby_last_error' => null])->save();
@@ -127,7 +129,10 @@ final class JobySync
         $job->brand_id = $this->brandFor($tenant, $job->job_type);
 
         if ($addressChanged || $job->parcel_id === null) {
-            $job->parcel_id = $this->parcelFor($job);
+            $match = $this->matcher->match($job);
+            $job->parcel_id = $match['parcel_id'];
+            $job->unmatched_reason = $match['reason'];
+            $job->match_checked_at = now();
         }
         $name = $lead['_client_name'] ?? null;
         if (is_array($name)) {
@@ -166,13 +171,36 @@ final class JobySync
         return $id;
     }
 
-    private function parcelFor(JobyJob $job): ?string
+    /**
+     * Jobs with no home whose match is untagged or older than recheck_days get
+     * looked up again, at most per_run a sync (tags old jobs, and finds homes
+     * once a county is loaded). Returns how many now match a home.
+     */
+    public function recheckUnmatched(Tenant $tenant): int
     {
-        if (! ServiceArea::covers($job->state) || blank($job->address) || blank($job->postal_code)) {
-            return null;
+        $cfg = (array) config('piu.joby.match_recheck');
+        $jobs = JobyJob::withoutGlobalScopes()->where('tenant_id', $tenant->id)->whereNull('parcel_id')
+            ->where(fn ($q) => $q->whereNull('match_checked_at')->orWhere('match_checked_at', '<', now()->subDays((int) $cfg['days'])))
+            ->orderByRaw('match_checked_at asc nulls first')->limit((int) $cfg['per_run'])->get();
+
+        $found = 0;
+        foreach ($jobs as $job) {
+            $found += $this->rematch($job) ? 1 : 0;
         }
 
-        return $this->resolver->searchAddress((string) $job->address, zip: substr((string) $job->postal_code, 0, 5), limit: 1)->first()?->id;
+        return $found;
+    }
+
+    /** Looks the job's home up again now (Administration's "Check again"); true when it now matches one. */
+    public function rematch(JobyJob $job): bool
+    {
+        $match = $this->matcher->match($job);
+        // Not a change to the job itself: leave updated_at (money re-checks go by it) alone.
+        DB::table('joby_jobs')->where('id', $job->id)->update([
+            'parcel_id' => $match['parcel_id'], 'unmatched_reason' => $match['reason'], 'match_checked_at' => now(),
+        ]);
+
+        return $match['parcel_id'] !== null;
     }
 
     /** A new lead from a home we mailed (or that says "postcard") is attributed to that mailing. */

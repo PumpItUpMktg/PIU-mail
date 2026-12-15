@@ -28,6 +28,7 @@ type AllRow = {
     updated: string | null;
     in_area: boolean;
     matched: boolean;
+    unmatched: string | null;
     name_check: string | null;
     target_area_id: string | null;
     hidden: boolean;
@@ -111,7 +112,6 @@ export default function JobyIndex({ tab, inbox, postcards, totals, connected, la
                                         <td className="px-3 py-2 font-mono text-xs">#{j.number}</td>
                                         <td className="px-3 py-2">
                                             {j.address}
-                                            {!j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data: pick it on the map</div>}
                                             <NameBadge check={j.name_check} />
                                         </td>
                                         <td className="hidden px-3 py-2 md:table-cell">
@@ -251,7 +251,7 @@ function AllJobs({ all, filters, statuses }: { all: Paginated<AllRow>; filters: 
                                 <td className="px-3 py-2">
                                     {j.address}
                                     {!j.in_area && <div className="text-xs text-slate-500">Outside our area</div>}
-                                    {j.in_area && !j.matched && <div className="text-xs text-amber-700">Home not found in the parcel data</div>}
+                                    {j.in_area && !j.matched && <div className="text-xs text-amber-700">Home not found: {j.unmatched ?? 'not checked yet'}</div>}
                                     <NameBadge check={j.name_check} />
                                 </td>
                                 <td className="hidden px-3 py-2 md:table-cell">
