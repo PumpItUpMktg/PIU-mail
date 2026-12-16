@@ -172,6 +172,17 @@ return [
         'max_wait_hours' => 6,     // then the run stops with a note (the DNC list is never resent)
     ],
 
+    // SQID website visitor identification, part 1 (owner decision 2026-12-16).
+    // SQID posts each identified visitor to POST /webhooks/sqid with HTTP
+    // Basic auth (its only check): set the same username and password on the
+    // SQID endpoint and here. Deliveries are kept as sent for SQID_TENANT.
+    'sqid' => [
+        'webhook_username' => env('SQID_WEBHOOK_USERNAME'),
+        'webhook_password' => env('SQID_WEBHOOK_PASSWORD'),
+        'tenant' => env('SQID_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
+        'max_body_kb' => (int) env('SQID_MAX_BODY_KB', 512),
+    ],
+
     // Text-in opt-in (owner decision 2026-12-15): a neighbor texts PUMP to the
     // company's toll-free Twilio number printed on the postcard. Twilio calls
     // POST /webhooks/twilio/sms; the number, sender name, keywords, reply email
