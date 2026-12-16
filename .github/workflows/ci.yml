@@ -7,22 +7,7 @@ on:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgis/postgis:16-3.4
-        env:
-          POSTGRES_USER: piu
-          POSTGRES_PASSWORD: piu
-          POSTGRES_DB: piu_mail_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U piu"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    runs-on: ubuntu-24.04
 
     env:
       DB_CONNECTION: pgsql
@@ -34,6 +19,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # PostGIS comes from Ubuntu's own packages on the runner, not a Docker Hub
+      # image: Docker Hub's anonymous pull limit kept failing this job (429).
+      - name: Start PostgreSQL + PostGIS
+        run: |
+          PGV=$(ls /usr/lib/postgresql | sort -V | tail -1)
+          sudo apt-get update -q
+          sudo apt-get install -y -q "postgresql-${PGV}-postgis-3"
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE piu WITH LOGIN SUPERUSER PASSWORD 'piu';" \
+            -c "CREATE DATABASE piu_mail_test OWNER piu;"
+          pg_isready -h 127.0.0.1 -p 5432
 
       - uses: shivammathur/setup-php@v2
         with:
