@@ -8,6 +8,7 @@ use App\Http\Controllers\MailingController;
 use App\Http\Controllers\OwnerReviewController;
 use App\Http\Controllers\ParcelController;
 use App\Http\Controllers\PostcardDesignController;
+use App\Http\Controllers\SqidWebhookController;
 use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
 use App\Http\Controllers\TeamController;
@@ -26,6 +27,12 @@ Route::post('/webhooks/twilio/sms', TwilioSmsWebhookController::class)
     ->withoutMiddleware([ValidateCsrfToken::class])
     ->middleware('throttle:600,1')
     ->name('webhooks.twilio-sms');
+
+// SQID website visitor identification: no login, HTTP Basic auth set on SQID's endpoint (see SqidWebhookController).
+Route::post('/webhooks/sqid', SqidWebhookController::class)
+    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->middleware('throttle:600,1')
+    ->name('webhooks.sqid');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
