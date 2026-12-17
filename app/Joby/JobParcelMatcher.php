@@ -20,19 +20,30 @@ final class JobParcelMatcher
     /** @return array{parcel_id: ?string, reason: ?string} */
     public function match(JobyJob $job): array
     {
-        if (blank($job->state) || blank($job->address) || blank($job->postal_code)) {
+        return $this->matchAddress($job->address, $job->state, $job->postal_code);
+    }
+
+    /**
+     * The same match for any street line + two-letter state + ZIP (a SQID
+     * website visitor's home uses it too).
+     *
+     * @return array{parcel_id: ?string, reason: ?string}
+     */
+    public function matchAddress(?string $address, ?string $state, ?string $postalCode): array
+    {
+        if (blank($state) || blank($address) || blank($postalCode)) {
             return self::miss(JobyJob::NO_ADDRESS);
         }
-        if (! ServiceArea::covers($job->state)) {
+        if (! ServiceArea::covers($state)) {
             return self::miss(JobyJob::OUT_OF_AREA);
         }
-        $key = StreetNormalizer::key((string) $job->address);
-        $zip = substr(trim((string) $job->postal_code), 0, 5);
+        $key = StreetNormalizer::key((string) $address);
+        $zip = substr(trim((string) $postalCode), 0, 5);
         if ($key === null || ! preg_match('/^\d{5}$/', $zip)) {
             return self::miss(JobyJob::NO_ADDRESS);
         }
 
-        $id = $this->resolver->searchAddress((string) $job->address, zip: $zip, limit: 1)->first()?->id;
+        $id = $this->resolver->searchAddress((string) $address, zip: $zip, limit: 1)->first()?->id;
         if ($id !== null) {
             return ['parcel_id' => $id, 'reason' => null];
         }

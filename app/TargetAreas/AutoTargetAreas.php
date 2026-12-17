@@ -112,6 +112,12 @@ final class AutoTargetAreas
             }
         }
 
+        return self::autoUser($tenant);
+    }
+
+    /** The company's switched-off "Auto" login, which areas made by the app are filed under. */
+    public static function autoUser(Tenant $tenant): User
+    {
         return User::withoutGlobalScopes()->firstOrCreate(
             ['email' => 'auto+'.Str::slug((string) $tenant->slug).'@piu-mail.invalid'],
             ['tenant_id' => $tenant->id, 'role' => Role::Tech, 'name' => 'Auto', 'password' => Hash::make(Str::random(48)), 'deactivated_at' => now()],

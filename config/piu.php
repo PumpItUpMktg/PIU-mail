@@ -181,6 +181,14 @@ return [
         'webhook_password' => env('SQID_WEBHOOK_PASSWORD'),
         'tenant' => env('SQID_TENANT', env('JOBY_FALLBACK_TENANT', 'pump-it-up-marketing')),
         'max_body_kb' => (int) env('SQID_MAX_BODY_KB', 512),
+        // Part 2: look up a visitor's full record (home address, mobile) with
+        // the site's SDK key (SQID console > SDKs), not the account key.
+        // Unset = use only what the webhook itself carries.
+        'sdk_key' => env('SQID_SDK_KEY'),
+        'api_url' => env('SQID_API_URL', 'https://app.asksquid.ai/api/v1'),
+        // Brand for the website-visitors Target Areas (slug). Unset = the
+        // company's Joby default brand, else its only active brand.
+        'brand' => env('SQID_BRAND'),
     ],
 
     // Text-in opt-in (owner decision 2026-12-15): a neighbor texts PUMP to the

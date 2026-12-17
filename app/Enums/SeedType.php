@@ -9,4 +9,7 @@ enum SeedType: string
 
     /** A Joby job (connector in relay 05). */
     case Joby = 'joby';
+
+    /** Homes of website visitors SQID identified (one area per county per month). */
+    case WebsiteVisitor = 'website_visitor';
 }
