@@ -4,9 +4,13 @@ namespace App\Filament\Resources\SqidEvents;
 
 use App\Filament\Concerns\SuperAdminOnly;
 use App\Filament\Resources\SqidEvents\Pages\ListSqidEvents;
+use App\Models\SqidEmailLookup;
 use App\Models\SqidEvent;
+use App\Sqid\EmailLookups;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -17,6 +21,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
+use InvalidArgumentException;
 use UnitEnum;
 
 /**
@@ -24,6 +29,10 @@ use UnitEnum;
  * visitor's home (part 2): added to a website-visitors Target Area, or why
  * not. "No usable address" lists the visitors SQID gave no matching home for.
  * "View record" shows the whole delivery and any identity lookup.
+ *
+ * "Find home" (owner decision 2026-12-17, manual for now) sends one of the
+ * visitor's emails to Tracerfy's email lookup; a found home goes through the
+ * same matching. The Tracerfy column shows each lookup's result.
  */
 class SqidEventResource extends Resource
 {
@@ -45,7 +54,7 @@ class SqidEventResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->withoutGlobalScopes()->with(['tenant', 'targetArea']);
+        return parent::getEloquentQuery()->withoutGlobalScopes()->with(['tenant', 'targetArea', 'emailLookups']);
     }
 
     public static function canCreate(): bool
@@ -88,6 +97,9 @@ class SqidEventResource extends Resource
                     ->description(fn (SqidEvent $e) => $e->mobile_phone ? "Mobile {$e->mobile_phone}" : null)
                     ->searchable(),
                 TextColumn::make('targetArea.name')->label('Target Area')->toggleable(),
+                TextColumn::make('tracerfy')->label('Tracerfy')->wrap()
+                    ->state(fn (SqidEvent $e) => $e->emailLookups->isEmpty() ? null : $e->emailLookups->map(fn (SqidEmailLookup $l) => "{$l->email}: {$l->summary()}")->implode("\n"))
+                    ->placeholder('—'),
                 TextColumn::make('payload')->label('Record')->wrap()->limit(160)->toggleable(isToggledHiddenByDefault: true)
                     ->state(fn (SqidEvent $e) => json_encode($e->payload['data'] ?? $e->payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)),
             ])
@@ -98,6 +110,42 @@ class SqidEventResource extends Resource
                 TernaryFilter::make('sandbox')->label('Sandbox test'),
             ])
             ->recordActions([
+                Action::make('findHome')
+                    ->label('Find home')
+                    ->icon(Heroicon::OutlinedMagnifyingGlass)
+                    ->visible(fn (SqidEvent $record) => ! $record->isTestSample() && ! $record->sandbox
+                        && in_array($record->outcome, SqidEvent::NO_USABLE_ADDRESS, true) && self::emailsToTry($record) !== [])
+                    ->modalHeading('Find this visitor\'s home with Tracerfy')
+                    ->modalDescription('Sends one email to Tracerfy\'s email lookup. Tracerfy charges 20 cents when it finds a person and nothing when it doesn\'t. A home in our area goes into this month\'s website-visitors area, Pending approval.')
+                    ->modalSubmitActionLabel('Look up')
+                    ->schema(fn (SqidEvent $record) => [
+                        Select::make('email')->label('Email')->required()
+                            ->options(array_combine(self::emailsToTry($record), self::emailsToTry($record)))
+                            ->default(self::emailsToTry($record)[0] ?? null)
+                            ->helperText('Personal mailboxes are listed first: they are likelier to lead to a home.'),
+                    ])
+                    ->action(function (SqidEvent $record, array $data) {
+                        try {
+                            $lookup = app(EmailLookups::class)->run($record, (string) $data['email'], auth()->user());
+                        } catch (InvalidArgumentException $e) {
+                            Notification::make()->title($e->getMessage())->danger()->send();
+
+                            return;
+                        }
+                        $event = SqidEvent::withoutGlobalScopes()->find($record->id);
+                        $title = match ($lookup->status) {
+                            SqidEmailLookup::FOUND => 'Found: '.$lookup->summary(),
+                            SqidEmailLookup::NOT_FOUND => 'Tracerfy found no one for this email (no charge)',
+                            default => 'Lookup failed: '.$lookup->error,
+                        };
+                        $note = Notification::make()->title($title);
+                        if ($lookup->status === SqidEmailLookup::FOUND) {
+                            $note->body(SqidEvent::OUTCOMES[$event?->outcome] ?? $event?->outcome)->success();
+                        } else {
+                            $lookup->status === SqidEmailLookup::FAILED ? $note->danger() : $note->warning();
+                        }
+                        $note->send();
+                    }),
                 Action::make('viewRecord')
                     ->label('View record')
                     ->icon(Heroicon::OutlinedEye)
@@ -106,10 +154,36 @@ class SqidEventResource extends Resource
                     ->modalCancelActionLabel('Close')
                     ->modalContent(fn (SqidEvent $record) => new HtmlString(
                         '<pre style="white-space:pre-wrap;word-break:break-word;font-size:12px">'
-                        .e((string) json_encode($record->identity === null ? $record->payload : ['delivery' => $record->payload, 'identity_lookup' => $record->identity], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
+                        .e((string) json_encode(self::record($record), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
                         .'</pre>'
                     )),
             ]);
+    }
+
+    /**
+     * The visitor's emails not yet answered by Tracerfy (found or not found).
+     *
+     * @return list<string>
+     */
+    public static function emailsToTry(SqidEvent $event): array
+    {
+        $answered = $event->emailLookups->whereIn('status', [SqidEmailLookup::FOUND, SqidEmailLookup::NOT_FOUND])->pluck('email')->all();
+
+        return array_values(array_diff($event->emails(), $answered));
+    }
+
+    /** @return array<string, mixed> */
+    private static function record(SqidEvent $record): array
+    {
+        $lookups = $record->emailLookups->map(fn (SqidEmailLookup $l) => [
+            'email' => $l->email, 'result' => $l->summary(), 'credits_deducted' => $l->credits_deducted,
+            'at' => $l->created_at?->timezone((string) config('piu.timezone'))->format('M j, Y g:i A'), 'tracerfy' => $l->response,
+        ])->all();
+        if ($record->identity === null && $lookups === []) {
+            return (array) $record->payload;
+        }
+
+        return array_filter(['delivery' => $record->payload, 'identity_lookup' => $record->identity, 'tracerfy_email_lookups' => $lookups ?: null], fn ($v) => $v !== null);
     }
 
     public static function getPages(): array
