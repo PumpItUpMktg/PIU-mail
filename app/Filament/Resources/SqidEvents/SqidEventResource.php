@@ -7,6 +7,8 @@ use App\Filament\Resources\SqidEvents\Pages\ListSqidEvents;
 use App\Models\SqidEmailLookup;
 use App\Models\SqidEvent;
 use App\Sqid\EmailLookups;
+use App\Sqid\SqidClient;
+use App\Sqid\VisitorHomes;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -30,6 +32,8 @@ use UnitEnum;
  * not. "No usable address" lists the visitors SQID gave no matching home for.
  * "View record" shows the whole delivery and any identity lookup.
  *
+ * "Look up again" reruns SQID's lookup and the matching for a visitor that
+ * got no address (e.g. it arrived before SQID_SDK_KEY was set).
  * "Find home" (owner decision 2026-12-17, manual for now) sends one of the
  * visitor's emails to Tracerfy's email lookup; a found home goes through the
  * same matching. The Tracerfy column shows each lookup's result.
@@ -110,6 +114,20 @@ class SqidEventResource extends Resource
                 TernaryFilter::make('sandbox')->label('Sandbox test'),
             ])
             ->recordActions([
+                Action::make('lookUpAgain')
+                    ->label('Look up again')
+                    ->icon(Heroicon::OutlinedArrowPath)
+                    ->visible(fn (SqidEvent $record) => ! $record->isTestSample() && ! $record->sandbox
+                        && $record->visitor_id !== null && in_array($record->outcome, VisitorHomes::LOOK_AGAIN, true))
+                    ->requiresConfirmation()
+                    ->modalHeading('Look this visitor up in SQID again')
+                    ->modalDescription('Runs SQID\'s identity lookup and the home matching again now, and replaces the outcome. SQID doesn\'t say whether a lookup costs a credit: check your SQID balance before and after.')
+                    ->modalSubmitActionLabel('Look up again')
+                    ->action(function (SqidEvent $record) {
+                        $event = app(VisitorHomes::class)->lookUpAgain($record, SqidClient::fromConfig());
+                        $note = Notification::make()->title(SqidEvent::OUTCOMES[$event->outcome] ?? (string) $event->outcome)->body($event->outcome_note);
+                        ($event->outcome === SqidEvent::ADDED || $event->outcome === SqidEvent::ALREADY_LISTED ? $note->success() : $note->warning())->send();
+                    }),
                 Action::make('findHome')
                     ->label('Find home')
                     ->icon(Heroicon::OutlinedMagnifyingGlass)
