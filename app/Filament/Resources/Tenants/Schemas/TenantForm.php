@@ -150,6 +150,13 @@ class TenantForm
                                 Toggle::make('area_rules.joby_phones')->label('Check phones (DNC, then Twilio)'),
                             ])
                             ->columns(3),
+                        Fieldset::make('Owner checks that run by themselves on a website visitor\'s look-alike area')
+                            ->schema([
+                                Toggle::make('area_rules.visitor_trace')->label('Trace owners (Tracerfy)'),
+                                Toggle::make('area_rules.visitor_emails')->label('Check emails (ZeroBounce)'),
+                                Toggle::make('area_rules.visitor_phones')->label('Check phones (DNC, then Twilio)'),
+                            ])
+                            ->columns(3),
                     ]),
                 Section::make('Joby')
                     ->description('Joby API key: reads leads, invoices and settings; "Add to Joby" and text-in also create and update leads. Stored encrypted; never shown again. Leave blank to keep the current key.')

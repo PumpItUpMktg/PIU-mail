@@ -157,6 +157,16 @@ final class VisitorHomes
             return $this->done($event, SqidEvent::JOBY_CUSTOMER, "Joby job #{$job->lead_number} is at this home.");
         }
 
+        // A repeat visit from a home that already moved into its look-alike area.
+        $earlier = SqidEvent::withoutGlobalScopes()->where('tenant_id', $event->tenant_id)->where('parcel_id', $event->parcel_id)
+            ->whereKeyNot($event->id)->whereNotNull('lookalike_area_id')->latest('created_at')->first();
+        $lookalike = $earlier === null ? null : TargetArea::withoutGlobalScopes()->whereNull('deleted_at')->find($earlier->lookalike_area_id);
+        if ($lookalike !== null) {
+            $event->target_area_id = $lookalike->id;
+
+            return $this->done($event, SqidEvent::ALREADY_LISTED, $lookalike->name);
+        }
+
         $tenant = Tenant::query()->findOrFail($event->tenant_id);
         $brand = $this->brand($tenant);
         if ($brand === null) {
@@ -218,7 +228,7 @@ final class VisitorHomes
             $county = NameGenerator::countyKey((string) $parcel->county);
             $area = TargetArea::withoutGlobalScopes()
                 ->where('tenant_id', $tenant->id)->where('brand_id', $brand->id)
-                ->where('seed_type', SeedType::WebsiteVisitor)->where('status', TargetAreaStatus::PendingApproval)
+                ->whereNull('deleted_at')->where('seed_type', SeedType::WebsiteVisitor)->where('status', TargetAreaStatus::PendingApproval)
                 ->where('county', $county)->where('yymm', NameGenerator::yymm())
                 ->orderByDesc('seq')->first();
             $area ??= $this->newArea($tenant, $brand, $parcel);
