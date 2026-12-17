@@ -118,6 +118,12 @@ return [
         'credits_per_home' => ['normal' => 1, 'advanced' => 2],
         'poll_seconds' => (int) env('TRACERFY_POLL_SECONDS', 60),
         'max_wait_hours' => (int) env('TRACERFY_MAX_WAIT_HOURS', 6),
+        // "Find home" on a website visitor (owner decision 2026-12-17): one
+        // email to Tracerfy's instant reverse email append, which Tracerfy runs
+        // on FastAppend's server (20 cents a hit, misses free, per Tracerfy's
+        // page). Uses the company's Tracerfy key unless this key is set.
+        'email_lookup_url' => env('TRACERFY_EMAIL_LOOKUP_URL', 'https://app.fastappend.com/v1/api/reverse-email-append/lookup/'),
+        'email_lookup_key' => env('TRACERFY_EMAIL_LOOKUP_KEY'),
     ],
 
     // ZeroBounce email checks (owner decision 2026-12-12): "Check emails" on the

@@ -38,6 +38,8 @@ final class VisitorHomes
 {
     public const SUBDIVISION = 'WEBVISITORS';
 
+    private string $notePrefix = '';
+
     public function __construct(
         private readonly JobParcelMatcher $matcher,
         private readonly Eligibility $eligibility,
@@ -87,6 +89,34 @@ final class VisitorHomes
         if ($address === null) {
             return $this->done($event, SqidEvent::NO_ADDRESS, 'SQID found no home address for this visitor.');
         }
+
+        return $this->fromAddress($event, $address);
+    }
+
+    /**
+     * A home address Tracerfy found from the visitor's email ("Find home"):
+     * matched and listed the same way, but only for a live visitor SQID gave
+     * no usable address for. Any other visitor is returned unchanged.
+     *
+     * @param  array{street: string, state: ?string, zip: ?string}  $address
+     */
+    public function useFoundAddress(SqidEvent $event, array $address): SqidEvent
+    {
+        if ($event->isTestSample() || $event->sandbox || ! in_array($event->outcome, SqidEvent::NO_USABLE_ADDRESS, true)) {
+            return $event;
+        }
+        $event->forceFill(['parcel_id' => null, 'target_area_id' => null]);
+        $this->notePrefix = 'From Tracerfy: ';
+        try {
+            return $this->fromAddress($event, $address);
+        } finally {
+            $this->notePrefix = '';
+        }
+    }
+
+    /** @param  array{street: string, state: ?string, zip: ?string}  $address */
+    private function fromAddress(SqidEvent $event, array $address): SqidEvent
+    {
         $event->street_address = substr($address['street'], 0, 255);
         $event->state = $address['state'];
         $event->postal_code = $address['zip'];
@@ -203,7 +233,7 @@ final class VisitorHomes
     {
         $event->forceFill([
             'outcome' => $outcome,
-            'outcome_note' => $note === null ? null : mb_substr($note, 0, 300),
+            'outcome_note' => $note === null ? null : mb_substr($this->notePrefix.$note, 0, 300),
             'processed_at' => now(),
         ])->save();
 

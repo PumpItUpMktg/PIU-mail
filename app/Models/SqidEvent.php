@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * One SQID webhook delivery (a website visitor SQID identified), kept whole
@@ -75,6 +76,49 @@ class SqidEvent extends Model
     {
         return $this->belongsTo(Parcel::class);
     }
+
+    /** @return HasMany<SqidEmailLookup, $this> */
+    public function emailLookups(): HasMany
+    {
+        return $this->hasMany(SqidEmailLookup::class)->withoutGlobalScopes()->latest();
+    }
+
+    /**
+     * Every email address in the delivery and the identity lookup (SQID's
+     * field names for emails aren't documented, so every value that looks
+     * like one), personal mailboxes first: those are likelier to lead home.
+     *
+     * @return list<string>
+     */
+    public function emails(): array
+    {
+        $found = [];
+        $data = [(array) $this->payload, (array) $this->identity];
+        array_walk_recursive($data, function ($v) use (&$found) {
+            if (is_string($v) && strlen($v) <= 254 && preg_match('/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i', trim($v))) {
+                $found[strtolower(trim($v))] = true;
+            }
+        });
+        $emails = array_keys($found);
+        usort($emails, fn (string $a, string $b) => [self::isWorkEmail($a), $a] <=> [self::isWorkEmail($b), $b]);
+
+        return $emails;
+    }
+
+    /** Not one of the common personal mailbox domains. */
+    public static function isWorkEmail(string $email): bool
+    {
+        $domain = strtolower((string) substr(strrchr($email, '@') ?: '', 1));
+
+        return ! in_array($domain, self::PERSONAL_DOMAINS, true);
+    }
+
+    /** @var list<string> */
+    public const PERSONAL_DOMAINS = [
+        'gmail.com', 'googlemail.com', 'yahoo.com', 'ymail.com', 'hotmail.com', 'outlook.com', 'live.com', 'msn.com',
+        'aol.com', 'icloud.com', 'me.com', 'mac.com', 'comcast.net', 'verizon.net', 'optonline.net', 'att.net',
+        'sbcglobal.net', 'protonmail.com', 'proton.me', 'cox.net', 'charter.net', 'earthlink.net',
+    ];
 
     /** @return BelongsTo<TargetArea, $this> */
     public function targetArea(): BelongsTo
