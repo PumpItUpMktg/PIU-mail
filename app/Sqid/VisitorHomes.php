@@ -93,6 +93,29 @@ final class VisitorHomes
         return $this->fromAddress($event, $address);
     }
 
+    /** Outcomes "Look up again" can redo: SQID gave no address, or the lookup failed or never ran. */
+    public const LOOK_AGAIN = [SqidEvent::NO_ADDRESS, SqidEvent::LOOKUP_FAILED];
+
+    /**
+     * "Look up again" (owner decision 2026-12-17): a live visitor is checked
+     * once, when the delivery arrives, so one that came in before SQID_SDK_KEY
+     * was set keeps "not looked up". This forgets that result and runs the
+     * whole check again now (one identity lookup when SQID_SDK_KEY is set).
+     * Any other visitor is returned unchanged.
+     */
+    public function lookUpAgain(SqidEvent $event, ?SqidClient $client): SqidEvent
+    {
+        if ($event->isTestSample() || $event->sandbox || $event->visitor_id === null || ! in_array($event->outcome, self::LOOK_AGAIN, true)) {
+            return $event;
+        }
+        $event->forceFill([
+            'identity' => null, 'street_address' => null, 'state' => null, 'postal_code' => null, 'mobile_phone' => null,
+            'parcel_id' => null, 'target_area_id' => null, 'outcome' => null, 'outcome_note' => null, 'processed_at' => null,
+        ]);
+
+        return $this->process($event, $client);
+    }
+
     /**
      * A home address Tracerfy found from the visitor's email ("Find home"):
      * matched and listed the same way, but only for a live visitor SQID gave
