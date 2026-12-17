@@ -13,24 +13,24 @@ use App\Http\Controllers\SuppressionController;
 use App\Http\Controllers\TargetAreaController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TwilioSmsWebhookController;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 // Lob delivery-tracking webhooks: no login, signed by Lob (see LobWebhookController).
 Route::post('/webhooks/lob', LobWebhookController::class)
-    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware('throttle:600,1')
     ->name('webhooks.lob');
 
 // Texts to a company's Twilio number (text-in opt-in): no login, signed by Twilio (see TwilioSmsWebhookController).
 Route::post('/webhooks/twilio/sms', TwilioSmsWebhookController::class)
-    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware('throttle:600,1')
     ->name('webhooks.twilio-sms');
 
 // SQID website visitor identification: no login, HTTP Basic auth set on SQID's endpoint (see SqidWebhookController).
 Route::post('/webhooks/sqid', SqidWebhookController::class)
-    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware('throttle:600,1')
     ->name('webhooks.sqid');
 
