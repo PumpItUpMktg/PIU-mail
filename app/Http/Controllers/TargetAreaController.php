@@ -20,8 +20,8 @@ use App\Owners\TracerfyCsv;
 use App\Owners\TracerfyTraces;
 use App\Support\CurrentTenant;
 use App\TargetAreas\Approval;
+use App\TargetAreas\AreaRules;
 use App\TargetAreas\Lookalike;
-use App\TargetAreas\LookalikeCriteria;
 use App\TargetAreas\LookalikeFinder;
 use App\TargetAreas\NameGenerator;
 use App\TargetAreas\ParcelFeatures;
@@ -53,7 +53,7 @@ class TargetAreaController extends Controller
             'start' => $start ? ['feature' => $start, 'joby_job_id' => $job->id, 'brand_id' => $job->brand_id,
                 'label' => trim(($job->job_type ? $job->job_type.' · ' : '').'Joby #'.($job->lead_number ?? $job->joby_lead_id).($job->tech_first_name ? ' · tech '.$job->tech_first_name : ''))] : null,
             'brands' => $this->brands(),
-            'defaults' => LookalikeCriteria::make()->toArray(),
+            'defaults' => AreaRules::forTenant($user->tenant_id)->criteria()->toArray(),
             'canCreate' => $user->can('create', TargetArea::class),
             'basemaps' => app(GoogleMaps::class)->basemaps(),
             'addressAutocomplete' => app(GoogleMaps::class)->configured(),
@@ -85,13 +85,14 @@ class TargetAreaController extends Controller
         $seed = $resolver->fromParcel($data['parcel_id']);
         abort_if($seed === null, 422, 'That parcel has no location.');
 
-        $criteria = LookalikeCriteria::make($this->criteriaInput($data));
+        $brand = isset($data['brand_id']) ? Brand::find($data['brand_id']) : null;
+        $rules = AreaRules::forTenant($brand?->tenant_id ?? $request->user()->tenant_id);
+        $criteria = $rules->criteria($this->criteriaInput($data));
         $found = $finder->find($seed, $criteria);
         $parcels = ParcelFeatures::query()->whereIn('id', $found->pluck('parcelId'))->get();
         $extra = $found->mapWithKeys(fn (Lookalike $l) => [$l->parcelId => ['score' => $l->score, 'distance_m' => $l->distanceM, 'included' => true, 'source' => 'suggested']])->all();
 
-        $brand = isset($data['brand_id']) ? Brand::find($data['brand_id']) : null;
-        $eligibility = $brand ? $this->eligibility->check($brand->tenant_id, $brand->id, $found->pluck('parcelId')->all(), (int) config('piu.frequency_cap.default_days', 90)) : collect();
+        $eligibility = $brand ? $this->eligibility->check($brand->tenant_id, $brand->id, $found->pluck('parcelId')->all(), $rules->frequencyCapDays()) : collect();
         foreach ($eligibility as $parcelId => $e) {
             $extra[$parcelId]['eligibility'] = $e['status'];
             $extra[$parcelId]['eligibility_detail'] = $e['detail'];

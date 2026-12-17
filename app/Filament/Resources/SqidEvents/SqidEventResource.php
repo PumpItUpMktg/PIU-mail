@@ -10,6 +10,7 @@ use App\Sqid\EmailLookups;
 use App\Sqid\SqidClient;
 use App\Sqid\VisitorHomes;
 use App\Sqid\VisitorLookalikes;
+use App\TargetAreas\AreaRules;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -140,7 +141,7 @@ class SqidEventResource extends Resource
                     ->visible(fn (SqidEvent $record) => VisitorLookalikes::eligible($record))
                     ->requiresConfirmation()
                     ->modalHeading('Make a look-alike area around this visitor\'s home')
-                    ->modalDescription(fn (SqidEvent $record) => 'Finds up to '.$record->tenant?->sqidLookalikes().' look-alike homes within '.$record->tenant?->sqidRadiusM().' m that can be mailed and puts them in a new Target Area, Pending approval. Spends nothing; nothing is mailed until it is approved and a mailing is scheduled.')
+                    ->modalDescription(fn (SqidEvent $record) => 'Finds up to '.AreaRules::forTenant($record->tenant)->homesPerArea().' look-alike homes within '.AreaRules::forTenant($record->tenant)->radiusM().' m that can be mailed and puts them in a new Target Area, Pending approval. Spends nothing; nothing is mailed until it is approved and a mailing is scheduled.')
                     ->modalSubmitActionLabel('Make area')
                     ->action(function (SqidEvent $record) {
                         $area = app(VisitorLookalikes::class)->create($record->id);

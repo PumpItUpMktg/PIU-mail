@@ -4,7 +4,8 @@ namespace App\TargetAreas;
 
 /**
  * Settings for finding lookalike homes. Defaults come from config
- * (piu.lookalike); a Target Area stores the exact settings it was built with.
+ * (piu.lookalike) or, for a company, its AreaRules; a Target Area stores the
+ * exact settings it was built with.
  */
 final class LookalikeCriteria
 {
@@ -16,6 +17,10 @@ final class LookalikeCriteria
         public readonly int $minScore,
         public readonly int $maxHomes,
         public readonly bool $ownerOccupiedOnly,
+        /** @var array<string, int> factor => weight (LookalikeFinder::WEIGHTS keys); 0 = turned off */
+        public readonly array $weights = LookalikeFinder::WEIGHTS,
+        public readonly bool $styleBonus = true,
+        public readonly bool $dwellingBonus = true,
     ) {}
 
     /** @param  array<string, mixed>  $overrides */
@@ -31,7 +36,24 @@ final class LookalikeCriteria
             minScore: max(0, min(100, (int) ($v['min_score'] ?? 60))),
             maxHomes: max(1, min(5000, (int) ($v['max_homes'] ?? 250))),
             ownerOccupiedOnly: (bool) ($v['owner_occupied_only'] ?? false),
+            weights: self::weights((array) ($v['weights'] ?? [])),
+            styleBonus: (bool) ($v['style_bonus'] ?? true),
+            dwellingBonus: (bool) ($v['dwelling_bonus'] ?? true),
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $given
+     * @return array<string, int>
+     */
+    private static function weights(array $given): array
+    {
+        $w = [];
+        foreach (LookalikeFinder::WEIGHTS as $factor => $default) {
+            $w[$factor] = max(0, min(AreaRules::MAX_WEIGHT, (int) ($given[$factor] ?? $default)));
+        }
+
+        return $w;
     }
 
     /** @return array<string, int|float|bool> */
@@ -45,6 +67,9 @@ final class LookalikeCriteria
             'min_score' => $this->minScore,
             'max_homes' => $this->maxHomes,
             'owner_occupied_only' => $this->ownerOccupiedOnly,
+            'weights' => $this->weights,
+            'style_bonus' => $this->styleBonus,
+            'dwelling_bonus' => $this->dwellingBonus,
         ];
     }
 }

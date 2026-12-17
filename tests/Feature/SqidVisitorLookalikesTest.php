@@ -65,17 +65,13 @@ it('gives an added visitor an area of look-alike neighbors, Pending approval, wi
     Http::assertNothingSent();
 });
 
-it('uses the company\'s radius and keeps a count of 25, 50 or 100', function () {
-    $this->tenant->update(['sqid_radius_m' => 60, 'sqid_lookalikes' => 25]);
-    $e = visitorAt();
+it('uses the company\'s target area rules for the radius and the count', function () {
+    $this->tenant->update(['area_rules' => ['radius_m' => 60, 'homes_per_area' => 25]]);
+    visitorAt();
 
     $area = neighborAreas()->sole();
     expect($area->members()->pluck('parcel_id')->all())->toBe([$this->near[0]->id])
-        ->and($area->criteria['radius_m'])->toBe(60)
-        ->and($e->tenant->fresh()->sqidLookalikes())->toBe(25);
-
-    $this->tenant->update(['sqid_lookalikes' => 30, 'sqid_radius_m' => 0]);
-    expect($this->tenant->fresh()->sqidLookalikes())->toBe(50)->and($this->tenant->fresh()->sqidRadiusM())->toBe(800);
+        ->and($area->criteria['radius_m'])->toBe(60);
 });
 
 it('makes no area when nothing nearby can be mailed', function () {

@@ -29,7 +29,7 @@ final class TargetAreaBuilder
         private readonly LookalikeFinder $finder,
     ) {}
 
-    /** @param  array<string, mixed>  $criteria  overrides of piu.lookalike */
+    /** @param  array<string, mixed>  $criteria  overrides of the company's AreaRules (piu.lookalike keys) */
     public function create(
         User $user,
         Brand $brand,
@@ -44,13 +44,14 @@ final class TargetAreaBuilder
             throw new InvalidArgumentException('That brand belongs to another company.');
         }
 
-        $lookalike = LookalikeCriteria::make($criteria);
+        $rules = AreaRules::forTenant($brand->tenant_id);
+        $lookalike = $rules->criteria($criteria);
         $members = $this->finder->find($seed, $lookalike);
         $subdivision = self::clean($subdivision);
 
         for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction(function () use ($user, $brand, $seed, $subdivision, $lookalike, $members, $notes, $seedType, $jobyJobId) {
+                return DB::transaction(function () use ($user, $brand, $seed, $subdivision, $lookalike, $members, $notes, $seedType, $jobyJobId, $rules) {
                     $name = $this->names->next($brand->tenant_id, $subdivision, $seed->address(), $seed->county());
 
                     $area = app(CurrentTenant::class)->withoutScope(fn () => TargetArea::create($name + [
@@ -65,6 +66,7 @@ final class TargetAreaBuilder
                         'joby_job_id' => $jobyJobId,
                         'seed_point' => DB::raw(sprintf('ST_SetSRID(ST_MakePoint(%.8F, %.8F), 4326)', $seed->lng, $seed->lat)),
                         'criteria' => $lookalike->toArray(),
+                        'frequency_cap_days' => $rules->frequencyCapDays(),
                         'notes' => $notes,
                     ]));
 

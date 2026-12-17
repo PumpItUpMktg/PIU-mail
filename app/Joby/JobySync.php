@@ -12,6 +12,7 @@ use App\Models\Suppression;
 use App\Models\Tenant;
 use App\Owners\NameCheck;
 use App\Support\ServiceArea;
+use App\TargetAreas\AreaRules;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -31,7 +32,7 @@ use Throwable;
  *    or the lead's ad/job source says "postcard";
  *  - keeps the invoiced / paid money of attributed jobs up to date;
  *  - checks the money of newly finished jobs and queues an automatic Target
- *    Area for each one paid over piu.auto_areas.min_paid (CreateAutoTargetArea).
+ *    Area for each one paid over the company's AreaRules amount (CreateAutoTargetArea).
  *
  * The first run looks back attribution_days; later runs start from the newest
  * Joby updated_at seen (minus 10 minutes of overlap; upserts make that safe).
@@ -256,7 +257,7 @@ final class JobySync
      * Finished jobs (after the company's auto_areas_since, in our service
      * area, matched to a home, no Target Area yet, not hidden) get their money
      * checked, at most per_run a sync and again every recheck_hours for
-     * check_days. One paid over min_paid is queued for an automatic Target Area.
+     * check_days. One paid over the company's AreaRules amount is queued for an automatic Target Area.
      */
     private function queueAutoAreas(Tenant $tenant, JobyClient $client): int
     {
@@ -272,10 +273,11 @@ final class JobySync
             ->where(fn ($q) => $q->whereNull('money_checked_at')->orWhere('money_checked_at', '<', now()->subHours((int) $cfg['recheck_hours'])))
             ->orderByRaw('money_checked_at asc nulls first')->limit((int) $cfg['per_run'])->get();
 
+        $minPaid = AreaRules::forTenant($tenant)->jobyMinPaid();
         $queued = 0;
         foreach ($jobs as $job) {
             $this->refreshMoney($job, $client);
-            if ((float) $job->revenue > (float) $cfg['min_paid']) {
+            if ((float) $job->revenue > $minPaid) {
                 $job->forceFill(['auto_area_queued_at' => now()])->save();
                 CreateAutoTargetArea::dispatch($job->id);
                 $queued++;

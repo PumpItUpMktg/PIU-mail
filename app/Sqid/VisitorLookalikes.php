@@ -11,8 +11,8 @@ use App\Models\SqidEvent;
 use App\Models\TargetArea;
 use App\Models\Tenant;
 use App\TargetAreas\Approval;
+use App\TargetAreas\AreaRules;
 use App\TargetAreas\AutoTargetAreas;
-use App\TargetAreas\LookalikeCriteria;
 use App\TargetAreas\LookalikeFinder;
 use App\TargetAreas\SeedResolver;
 use App\TargetAreas\TargetAreaBuilder;
@@ -57,13 +57,14 @@ final class VisitorLookalikes
             return $this->note($event, $brand === null ? 'The visitors area\'s brand is not active.' : 'The home has no location.');
         }
 
-        $count = $tenant->sqidLookalikes();
-        $radius = $tenant->sqidRadiusM();
-        $criteria = ['max_homes' => max((int) config('piu.auto_areas.search_homes'), $count * 4), 'radius_m' => $radius];
+        $rules = AreaRules::forTenant($tenant);
+        $count = $rules->homesPerArea();
+        $radius = $rules->radiusM();
+        $criteria = ['max_homes' => $rules->searchHomes()];
 
         // Nothing to mail nearby: say so rather than make an empty area.
-        $found = $this->finder->find($seed, LookalikeCriteria::make($criteria))->pluck('parcelId')->all();
-        $status = $found === [] ? [] : $this->eligibility->check($tenant->id, $brand->id, $found, (int) config('piu.frequency_cap.default_days', 90));
+        $found = $this->finder->find($seed, $rules->criteria($criteria))->pluck('parcelId')->all();
+        $status = $found === [] ? [] : $this->eligibility->check($tenant->id, $brand->id, $found, $rules->frequencyCapDays());
         if (collect($status)->where('status', Eligibility::ELIGIBLE)->isEmpty()) {
             return $this->note($event, "No look-alike homes that can be mailed within {$radius} m.");
         }

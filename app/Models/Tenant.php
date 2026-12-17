@@ -16,7 +16,7 @@ class Tenant extends Model
 
     protected $fillable = ['name', 'slug', 'joby_api_key', 'joby_default_brand_id', 'joby_brand_map',
         'joby_synced_until', 'joby_last_sync_at', 'joby_last_error', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_reassigned',
-        'sms_number', 'sms_sender', 'sms_keywords', 'sms_forward_email', 'twilio_auth_token', 'sqid_lookalikes', 'sqid_radius_m'];
+        'sms_number', 'sms_sender', 'sms_keywords', 'sms_forward_email', 'twilio_auth_token', 'area_rules'];
 
     /** The Joby, Tracerfy, ZeroBounce and Twilio keys are encrypted at rest and never serialized. */
     protected $hidden = ['joby_api_key', 'tracerfy_api_key', 'zerobounce_api_key', 'twilio_api_key', 'twilio_api_secret', 'twilio_auth_token'];
@@ -39,8 +39,7 @@ class Tenant extends Model
             'twilio_api_key' => 'encrypted',
             'twilio_api_secret' => 'encrypted',
             'twilio_reassigned' => 'boolean',
-            'sqid_lookalikes' => 'integer',
-            'sqid_radius_m' => 'integer',
+            'area_rules' => 'array',
             'twilio_auth_token' => 'encrypted',
             'joby_brand_map' => 'array',
             'joby_synced_until' => 'datetime',
@@ -164,20 +163,4 @@ class Tenant extends Model
     {
         return $this->hasMany(User::class);
     }
-
-    /** Look-alike neighbors kept around each website visitor's home: 25, 50 or 100 (admin > Tenants). */
-    public function sqidLookalikes(): int
-    {
-        $n = (int) $this->sqid_lookalikes;
-
-        return in_array($n, self::SQID_LOOKALIKE_COUNTS, true) ? $n : 50;
-    }
-
-    /** How far from a website visitor's home look-alikes are searched, in meters (50 to 5,000). */
-    public function sqidRadiusM(): int
-    {
-        return max(50, min(5000, (int) ($this->sqid_radius_m ?: 800)));
-    }
-
-    public const SQID_LOOKALIKE_COUNTS = [25, 50, 100];
 }

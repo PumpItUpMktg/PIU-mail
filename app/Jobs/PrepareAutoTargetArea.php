@@ -52,9 +52,15 @@ class PrepareAutoTargetArea implements ShouldQueue
     {
         $steps = (array) $area->auto_steps;
         $now = now()->toIso8601String();
+        // Which checks run by themselves: set from the company's AreaRules when
+        // the area was made (areas made before the rules existed run all three).
+        $on = fn (string $check) => (bool) ($steps['checks'][$check] ?? true);
+        $off = ['state' => 'skipped', 'note' => 'Turned off in the company\'s target area rules; run it by hand if wanted.', 'at' => $now];
 
         if (! isset($steps['trace'])) {
-            if (TracerfyClient::practice()) {
+            if (! $on('trace')) {
+                $steps['trace'] = $off;
+            } elseif (TracerfyClient::practice()) {
                 $steps['trace'] = ['state' => 'skipped', 'note' => 'Tracerfy is in practice mode; trace owners by hand.', 'at' => $now];
             } elseif (TracerfyTrace::withoutGlobalScopes()->where('tenant_id', $area->tenant_id)->whereIn('status', TracerfyTrace::ACTIVE)->exists()) {
                 $this->waitOrGiveUp($area, $steps, 'trace', 'Another owner trace was still running; trace owners by hand.');
@@ -84,15 +90,19 @@ class PrepareAutoTargetArea implements ShouldQueue
         }
 
         if (! isset($steps['emails'])) {
-            $count = $checks->plan($area)['count'];
-            try {
-                if ($count === 0) {
-                    throw new InvalidArgumentException('The traced owners have no emails to check.');
+            if (! $on('emails')) {
+                $steps['emails'] = $off;
+            } else {
+                $count = $checks->plan($area)['count'];
+                try {
+                    if ($count === 0) {
+                        throw new InvalidArgumentException('The traced owners have no emails to check.');
+                    }
+                    $n = $checks->start($area, $count);
+                    $steps['emails'] = ['state' => 'started', 'count' => $n, 'at' => $now];
+                } catch (InvalidArgumentException $e) {
+                    $steps['emails'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
                 }
-                $n = $checks->start($area, $count);
-                $steps['emails'] = ['state' => 'started', 'count' => $n, 'at' => $now];
-            } catch (InvalidArgumentException $e) {
-                $steps['emails'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
             }
             $this->save($area, $steps);
         }
@@ -108,15 +118,19 @@ class PrepareAutoTargetArea implements ShouldQueue
         }
 
         if (! isset($steps['phones'])) {
-            $count = $phones->plan($area)['count'];
-            try {
-                if ($count === 0) {
-                    throw new InvalidArgumentException('The traced owners have no phones to check.');
+            if (! $on('phones')) {
+                $steps['phones'] = $off;
+            } else {
+                $count = $phones->plan($area)['count'];
+                try {
+                    if ($count === 0) {
+                        throw new InvalidArgumentException('The traced owners have no phones to check.');
+                    }
+                    $n = $phones->start($area, $count);
+                    $steps['phones'] = ['state' => 'started', 'count' => $n, 'at' => $now];
+                } catch (InvalidArgumentException $e) {
+                    $steps['phones'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
                 }
-                $n = $phones->start($area, $count);
-                $steps['phones'] = ['state' => 'started', 'count' => $n, 'at' => $now];
-            } catch (InvalidArgumentException $e) {
-                $steps['phones'] = ['state' => 'skipped', 'note' => $e->getMessage(), 'at' => $now];
             }
             $this->save($area, $steps);
         }
