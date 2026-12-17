@@ -325,3 +325,27 @@ test('Office can trace and review owners on an automatic area before approving i
     $this->actingAs($this->office)->get("/target-areas/{$manual->id}")->assertInertia(fn (Assert $page) => $page
         ->where('area.auto', null)->where('can.owners', false));
 });
+
+test('the company\'s target area rules set the paid amount, the homes kept and which owner checks run', function () {
+    Queue::fake();
+    $this->tenant->update(['area_rules' => ['joby_min_paid' => 1500, 'homes_per_area' => 2, 'frequency_cap_days' => 60, 'joby_trace' => false]]);
+    autoJobyFake([autoLead(['id' => 'lead_a']), autoLead(['id' => 'lead_b', 'lead_number' => '2002', 'address' => '14 North Main Street'])],
+        ['lead_a' => [[1200, 0]], 'lead_b' => [[1600, 0]]]);
+
+    app(JobySync::class)->sync($this->tenant->fresh());
+    $b = JobyJob::withoutGlobalScopes()->where('joby_lead_id', 'lead_b')->sole();
+    Queue::assertPushed(CreateAutoTargetArea::class, 1);
+    Queue::assertPushed(CreateAutoTargetArea::class, fn ($j) => $j->jobyJobId === $b->id);
+
+    $area = app(AutoTargetAreas::class)->create(paidJob()->id);
+    expect(TargetAreaParcel::where('target_area_id', $area->id)->count())->toBe(2)
+        ->and($area->fresh()->frequency_cap_days)->toBe(60)
+        ->and($area->fresh()->auto_steps['checks'])->toBe(['trace' => false, 'emails' => true, 'phones' => true]);
+
+    $this->tenant->update(['tracerfy_api_key' => 'tf_SECRET']);
+    Http::fake();
+    prepare($area->fresh());
+    expect($area->fresh()->auto_steps['trace'])->toMatchArray(['state' => 'skipped', 'note' => 'Turned off in the company\'s target area rules; run it by hand if wanted.']);
+    Queue::assertNotPushed(SubmitTracerfyTrace::class);
+    Http::assertNothingSent();
+});

@@ -20,10 +20,11 @@ use Illuminate\Support\Str;
 
 /**
  * Auto Target Areas (owner decision 2026-12-12, "go broad for now"): a
- * finished Joby job paid over piu.auto_areas.min_paid, any job type, gets a
- * Target Area by itself with up to max_homes mailable look-alikes (best score,
- * then nearest), in Pending approval. Tracerfy and ZeroBounce then run on it
- * (PrepareAutoTargetArea). Office edits the homes, reviews the names, approves
+ * finished Joby job paid over the company's AreaRules amount (default
+ * piu.auto_areas.min_paid), any job type, gets a Target Area by itself with up
+ * to homesPerArea mailable look-alikes (best score, then nearest), in Pending
+ * approval. The owner checks the rules turn on (Tracerfy, ZeroBounce, phones)
+ * then run on it (PrepareAutoTargetArea). Office edits the homes, reviews the names, approves
  * and sends; nothing is ever mailed by itself.
  */
 final class AutoTargetAreas
@@ -48,24 +49,24 @@ final class AutoTargetAreas
             return null;
         }
         $tenant = Tenant::query()->findOrFail($job->tenant_id);
-        $cfg = (array) config('piu.auto_areas');
+        $rules = AreaRules::forTenant($tenant);
         $paid = number_format((float) $job->revenue, 2);
         $note = "Made automatically from Joby job #{$job->lead_number} ({$job->job_type}, \${$paid} paid).";
 
-        return DB::transaction(function () use ($job, $tenant, $brand, $seed, $cfg, $note, $paid) {
+        return DB::transaction(function () use ($job, $tenant, $brand, $seed, $rules, $note, $paid) {
             // Two runs for one job: the second finds the area and stops.
             $locked = JobyJob::withoutGlobalScopes()->whereKey($job->id)->lockForUpdate()->first();
             if ($locked === null || $locked->target_area_id !== null) {
                 return null;
             }
             $area = $this->builder->create($this->creator($tenant, $job), $brand, $seed, null,
-                ['max_homes' => (int) $cfg['search_homes']], $note, SeedType::Joby, $job->joby_lead_id);
-            $kept = $this->keepBest($area, (int) $cfg['max_homes']);
+                ['max_homes' => $rules->searchHomes()], $note, SeedType::Joby, $job->joby_lead_id);
+            $kept = $this->keepBest($area, $rules->homesPerArea());
 
             $area->forceFill([
                 'status' => TargetAreaStatus::PendingApproval,
                 'submitted_at' => now(),
-                'auto_steps' => ['job' => $job->lead_number, 'paid' => (float) $job->revenue, 'homes' => $kept, 'made_at' => now()->toIso8601String()],
+                'auto_steps' => ['job' => $job->lead_number, 'paid' => (float) $job->revenue, 'homes' => $kept, 'made_at' => now()->toIso8601String(), 'checks' => $rules->jobyChecks()],
             ])->save();
             Approval::log($area, null, TargetAreaEvent::Submitted, "Made automatically: Joby job #{$job->lead_number}, \${$paid} paid, {$kept} homes.");
             $locked->forceFill(['target_area_id' => $area->id, 'auto_area_note' => null])->save();

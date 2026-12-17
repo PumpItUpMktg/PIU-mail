@@ -14,8 +14,10 @@ use Illuminate\Support\Facades\DB;
  *   (SAME municipality only: towns reassess in different years) · proximity 10.
  * A tolerance is the difference that scores half marks; twice it scores zero.
  * A factor with no data on either home is left out, but the denominator never
- * drops below MIN_EVIDENCE, so a home we know nothing about cannot score high
- * on proximity alone. Boosters: same style +5, same dwelling type +3 (cap 100).
+ * drops below MIN_EVIDENCE percent of the weights in use, so a home we know
+ * nothing about cannot score high on proximity alone. Boosters: same style +5,
+ * same dwelling type +3 (cap 100). A company's AreaRules can turn factors and
+ * boosters off and change the weights; the defaults are the values above.
  */
 final class LookalikeFinder
 {
@@ -23,6 +25,7 @@ final class LookalikeFinder
         'year' => 30, 'lot' => 20, 'stories' => 15, 'exterior' => 10, 'value' => 15, 'proximity' => 10,
     ];
 
+    /** Percent of the weights in use (60 of today's 100). */
     public const MIN_EVIDENCE = 60;
 
     public const STYLE_BONUS = 5;
@@ -82,18 +85,21 @@ final class LookalikeFinder
         $dist = (float) $c->dist;
         $parts['proximity'] = max(0.0, 1 - $dist / max(1, $criteria->radiusM));
 
+        $weights = $criteria->weights;
+        $parts = array_filter($parts, fn (string $factor) => ($weights[$factor] ?? 0) > 0, ARRAY_FILTER_USE_KEY);
         $weight = 0;
         $earned = 0.0;
         foreach ($parts as $factor => $sim) {
-            $weight += self::WEIGHTS[$factor];
-            $earned += self::WEIGHTS[$factor] * $sim;
+            $weight += $weights[$factor];
+            $earned += $weights[$factor] * $sim;
         }
-        $score = 100 * $earned / max($weight, self::MIN_EVIDENCE);
+        $floor = self::MIN_EVIDENCE / 100 * array_sum($weights);
+        $score = $weight > 0 ? 100 * $earned / max($weight, $floor) : 0.0;
 
-        if ($s->style_code !== null && $s->style_code === $c->style_code) {
+        if ($criteria->styleBonus && $s->style_code !== null && $s->style_code === $c->style_code) {
             $score += self::STYLE_BONUS;
         }
-        if ($s->dwelling_type !== null && $s->dwelling_type === $c->dwelling_type) {
+        if ($criteria->dwellingBonus && $s->dwelling_type !== null && $s->dwelling_type === $c->dwelling_type) {
             $score += self::DWELLING_BONUS;
         }
 

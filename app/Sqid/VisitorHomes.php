@@ -16,8 +16,8 @@ use App\Models\TargetArea;
 use App\Models\TargetAreaParcel;
 use App\Models\Tenant;
 use App\TargetAreas\Approval;
+use App\TargetAreas\AreaRules;
 use App\TargetAreas\AutoTargetAreas;
-use App\TargetAreas\LookalikeCriteria;
 use App\TargetAreas\NameGenerator;
 use App\TargetAreas\SeedResolver;
 use Illuminate\Support\Facades\DB;
@@ -163,7 +163,7 @@ final class VisitorHomes
             return $this->done($event, SqidEvent::NO_BRAND, 'No brand for website visitors: set SQID_BRAND or the company\'s Joby default brand.');
         }
 
-        $status = $this->eligibility->check($tenant->id, $brand->id, [$event->parcel_id], (int) config('piu.frequency_cap.default_days', 90))[$event->parcel_id];
+        $status = $this->eligibility->check($tenant->id, $brand->id, [$event->parcel_id], AreaRules::forTenant($tenant)->frequencyCapDays())[$event->parcel_id];
         if ($status['status'] !== Eligibility::ELIGIBLE) {
             return $this->done($event, SqidEvent::NOT_MAILABLE, $status['detail'] ?? $status['status']);
         }
@@ -252,7 +252,8 @@ final class VisitorHomes
             'seed_address' => $parcel->site_address,
             'seed_parcel_id' => $parcel->id,
             'seed_point' => DB::raw(sprintf('ST_SetSRID(ST_MakePoint(%.8F, %.8F), 4326)', $seed->lng, $seed->lat)),
-            'criteria' => LookalikeCriteria::make()->toArray(),
+            'criteria' => AreaRules::forTenant($tenant)->criteria()->toArray(),
+            'frequency_cap_days' => AreaRules::forTenant($tenant)->frequencyCapDays(),
             'notes' => 'Homes of website visitors SQID identified this month. Made automatically; nothing is mailed until it is approved and a mailing is scheduled.',
         ]);
         Approval::log($area, null, TargetAreaEvent::Submitted, 'Made automatically: website visitors (SQID).');

@@ -5,12 +5,18 @@ namespace App\Filament\Resources\Tenants\Schemas;
 use App\Models\Brand;
 use App\Models\Tenant;
 use App\Sms\TextIn;
+use App\TargetAreas\AreaRules;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Slider;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 class TenantForm
@@ -101,26 +107,50 @@ class TenantForm
                             ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),
-                Section::make('Website visitors (SQID)')
-                    ->description('When a website visitor\'s home is added, its look-alike neighbors get a Target Area of their own, Pending approval, found the way a Joby job\'s are. Applies to areas made from now on. Spends nothing; owner traces and email and phone checks stay manual.')
+                Section::make('Target area rules')
+                    ->description('One set of rules for this company\'s Target Areas: the ones made from a Joby job, the ones made around a website visitor\'s home, and the starting values of an area made by hand on the map. A change applies to areas made from now on; an existing area keeps the rules it was made with. Nothing is ever mailed by itself.')
                     ->schema([
-                        Select::make('sqid_lookalikes')
-                            ->label('Look-alike homes per visitor')
-                            ->options(array_combine(Tenant::SQID_LOOKALIKE_COUNTS, Tenant::SQID_LOOKALIKE_COUNTS))
-                            ->default(50)
-                            ->selectablePlaceholder(false)
-                            ->required(),
-                        TextInput::make('sqid_radius_m')
-                            ->label('Search radius')
-                            ->numeric()
-                            ->integer()
-                            ->minValue(50)
-                            ->maxValue(5000)
-                            ->suffix('m')
-                            ->default(800)
-                            ->required(),
-                    ])
-                    ->columns(2),
+                        Grid::make(3)->schema([
+                            TextInput::make('area_rules.joby_min_paid')
+                                ->label('Make an area for a Joby job paid over')
+                                ->numeric()->minValue(0)->maxValue(1000000)->prefix('$')->required(),
+                            TextInput::make('area_rules.homes_per_area')
+                                ->label('Homes per area')
+                                ->helperText('The best look-alikes that can be mailed. On the map it is the most homes suggested.')
+                                ->numeric()->integer()->minValue(1)->maxValue(500)->required(),
+                            TextInput::make('area_rules.frequency_cap_days')
+                                ->label('Skip homes this company mailed within')
+                                ->numeric()->integer()->minValue(1)->maxValue(730)->suffix('days')->required(),
+                        ]),
+                        Grid::make(2)->schema([
+                            Slider::make('area_rules.radius_m')
+                                ->label('Search radius (m)')
+                                ->range(50, 5000)->step(50)->tooltips()->required(),
+                            Slider::make('area_rules.min_score')
+                                ->label('Minimum match score (0 to 100)')
+                                ->range(0, 100)->step(1)->tooltips()->required(),
+                        ]),
+                        Fieldset::make('How alike a home must be')
+                            ->schema([
+                                ...self::factor('year', 'Year built', TextInput::make('area_rules.year_tolerance')->label('Half marks at')->numeric()->integer()->minValue(1)->maxValue(50)->suffix('years apart')->required()),
+                                ...self::factor('lot', 'Lot size', TextInput::make('area_rules.lot_tolerance_pct')->label('Half marks at')->numeric()->integer()->minValue(1)->maxValue(200)->suffix('% apart')->required()),
+                                ...self::factor('stories', 'Stories'),
+                                ...self::factor('exterior', 'Exterior'),
+                                ...self::factor('value', 'Assessed value (same town only)', TextInput::make('area_rules.value_tolerance_pct')->label('Half marks at')->numeric()->integer()->minValue(1)->maxValue(200)->suffix('% apart')->required()),
+                                ...self::factor('proximity', 'Distance'),
+                                Toggle::make('area_rules.style_bonus')->label('Same style: +5'),
+                                Toggle::make('area_rules.dwelling_bonus')->label('Same dwelling type: +3'),
+                                Toggle::make('area_rules.owner_occupied_only')->label('Owner-occupied homes only'),
+                            ])
+                            ->columns(3),
+                        Fieldset::make('Owner checks that run by themselves on a Joby job\'s area')
+                            ->schema([
+                                Toggle::make('area_rules.joby_trace')->label('Trace owners (Tracerfy)'),
+                                Toggle::make('area_rules.joby_emails')->label('Check emails (ZeroBounce)'),
+                                Toggle::make('area_rules.joby_phones')->label('Check phones (DNC, then Twilio)'),
+                            ])
+                            ->columns(3),
+                    ]),
                 Section::make('Joby')
                     ->description('Joby API key: reads leads, invoices and settings; "Add to Joby" and text-in also create and update leads. Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
@@ -161,5 +191,27 @@ class TenantForm
                             ->visible(fn (?Tenant $record) => $record !== null),
                     ]),
             ]);
+    }
+
+    /**
+     * One scoring factor: on/off and its weight, plus its tolerance if it has one.
+     *
+     * @return array<int, mixed>
+     */
+    private static function factor(string $key, string $label, ?TextInput $tolerance = null): array
+    {
+        return [
+            Toggle::make("area_rules.{$key}_on")
+                ->label($label)
+                ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get) {
+                    if (collect(AreaRules::FACTORS)->doesntContain(fn (string $f) => (bool) $get("area_rules.{$f}_on"))) {
+                        $fail('Turn on at least one way of comparing homes.');
+                    }
+                }]),
+            Slider::make("area_rules.{$key}_weight")
+                ->label('Weight')
+                ->range(1, AreaRules::MAX_WEIGHT)->step(1)->tooltips()->required(),
+            $tolerance ?? Group::make([]),
+        ];
     }
 }
