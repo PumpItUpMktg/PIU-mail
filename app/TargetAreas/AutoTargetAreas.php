@@ -80,7 +80,7 @@ final class AutoTargetAreas
      * that can't be mailed now (suppressed, county off, recently mailed) and
      * rank above the last kept one stay listed, as on any area; the rest go.
      */
-    private function keepBest(TargetArea $area, int $max): int
+    public function keepBest(TargetArea $area, int $max): int
     {
         $members = TargetAreaParcel::where('target_area_id', $area->id)->orderByDesc('score')->orderBy('distance_m')->get(['parcel_id']);
         $status = $this->eligibility->check($area->tenant_id, $area->brand_id, $members->pluck('parcel_id')->all(), $area->frequencyCapDays());

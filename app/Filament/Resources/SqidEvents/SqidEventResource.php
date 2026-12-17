@@ -9,6 +9,7 @@ use App\Models\SqidEvent;
 use App\Sqid\EmailLookups;
 use App\Sqid\SqidClient;
 use App\Sqid\VisitorHomes;
+use App\Sqid\VisitorLookalikes;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -32,6 +33,9 @@ use UnitEnum;
  * not. "No usable address" lists the visitors SQID gave no matching home for.
  * "View record" shows the whole delivery and any identity lookup.
  *
+ * An added visitor's look-alike neighbors get their own Pending-approval area
+ * (VisitorLookalikes); "Make look-alike area" makes it for a visitor added
+ * before that, or after a run found nothing.
  * "Look up again" reruns SQID's lookup and the matching for a visitor that
  * got no address (e.g. it arrived before SQID_SDK_KEY was set).
  * "Find home" (owner decision 2026-12-17, manual for now) sends one of the
@@ -58,7 +62,7 @@ class SqidEventResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->withoutGlobalScopes()->with(['tenant', 'targetArea', 'emailLookups']);
+        return parent::getEloquentQuery()->withoutGlobalScopes()->with(['tenant', 'targetArea', 'lookalikeArea', 'emailLookups']);
     }
 
     public static function canCreate(): bool
@@ -101,6 +105,8 @@ class SqidEventResource extends Resource
                     ->description(fn (SqidEvent $e) => $e->mobile_phone ? "Mobile {$e->mobile_phone}" : null)
                     ->searchable(),
                 TextColumn::make('targetArea.name')->label('Target Area')->toggleable(),
+                TextColumn::make('lookalikeArea.name')->label('Look-alikes')->toggleable()
+                    ->description(fn (SqidEvent $e) => $e->lookalike_note)->placeholder('—'),
                 TextColumn::make('tracerfy')->label('Tracerfy')->wrap()
                     ->state(fn (SqidEvent $e) => $e->emailLookups->isEmpty() ? null : $e->emailLookups->map(fn (SqidEmailLookup $l) => "{$l->email}: {$l->summary()}")->implode("\n"))
                     ->placeholder('—'),
@@ -127,6 +133,23 @@ class SqidEventResource extends Resource
                         $event = app(VisitorHomes::class)->lookUpAgain($record, SqidClient::fromConfig());
                         $note = Notification::make()->title(SqidEvent::OUTCOMES[$event->outcome] ?? (string) $event->outcome)->body($event->outcome_note);
                         ($event->outcome === SqidEvent::ADDED || $event->outcome === SqidEvent::ALREADY_LISTED ? $note->success() : $note->warning())->send();
+                    }),
+                Action::make('makeLookalikes')
+                    ->label('Make look-alike area')
+                    ->icon(Heroicon::OutlinedHomeModern)
+                    ->visible(fn (SqidEvent $record) => VisitorLookalikes::eligible($record))
+                    ->requiresConfirmation()
+                    ->modalHeading('Make a look-alike area around this visitor\'s home')
+                    ->modalDescription(fn (SqidEvent $record) => 'Finds up to '.$record->tenant?->sqidLookalikes().' look-alike homes within '.$record->tenant?->sqidRadiusM().' m that can be mailed and puts them in a new Target Area, Pending approval. Spends nothing; nothing is mailed until it is approved and a mailing is scheduled.')
+                    ->modalSubmitActionLabel('Make area')
+                    ->action(function (SqidEvent $record) {
+                        $area = app(VisitorLookalikes::class)->create($record->id);
+                        if ($area !== null) {
+                            Notification::make()->title("Made {$area->name}")->body($area->members()->count().' homes, Pending approval.')->success()->send();
+
+                            return;
+                        }
+                        Notification::make()->title('No area made')->body(SqidEvent::withoutGlobalScopes()->find($record->id)?->lookalike_note)->warning()->send();
                     }),
                 Action::make('findHome')
                     ->label('Find home')

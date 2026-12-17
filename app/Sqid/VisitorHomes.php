@@ -5,6 +5,7 @@ namespace App\Sqid;
 use App\Enums\SeedType;
 use App\Enums\TargetAreaEvent;
 use App\Enums\TargetAreaStatus;
+use App\Jobs\CreateVisitorLookalikeArea;
 use App\Joby\JobParcelMatcher;
 use App\Mailing\Eligibility;
 use App\Models\Brand;
@@ -27,7 +28,8 @@ use RuntimeException;
  * visitor SQID identified becomes a home in that month's website-visitors
  * Target Area, Pending approval, unless the home is a Joby customer's, can't
  * be mailed now (do-not-mail, mailed within the cap, county off) or can't be
- * found. No Tracerfy, no ZeroBounce, never mailed by itself.
+ * found. No Tracerfy, no ZeroBounce, never mailed by itself. An added home's
+ * look-alike neighbors then get an area of their own (VisitorLookalikes).
  *
  * The home address comes from the delivery when its Location section is on,
  * else from one identity lookup (SQID_SDK_KEY). Every outcome is kept on the
@@ -173,7 +175,13 @@ final class VisitorHomes
         [$area, $added] = $this->addToArea($tenant, $brand, $parcel);
         $event->target_area_id = $area->id;
 
-        return $this->done($event, $added ? SqidEvent::ADDED : SqidEvent::ALREADY_LISTED, $area->name);
+        $this->done($event, $added ? SqidEvent::ADDED : SqidEvent::ALREADY_LISTED, $area->name);
+        if ($added) {
+            // Its look-alike neighbors get an area of their own (VisitorLookalikes).
+            CreateVisitorLookalikeArea::dispatch($event->id)->afterCommit();
+        }
+
+        return $event;
     }
 
     /** SQID_BRAND, else the company's Joby default brand, else its only active brand. */
