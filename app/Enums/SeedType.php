@@ -12,4 +12,7 @@ enum SeedType: string
 
     /** Homes of website visitors SQID identified (one area per county per month). */
     case WebsiteVisitor = 'website_visitor';
+
+    /** Look-alike neighbors of one website visitor's home (one area per visitor). */
+    case VisitorNeighbors = 'visitor_neighbors';
 }

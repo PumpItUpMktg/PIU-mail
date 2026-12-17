@@ -77,6 +77,12 @@ class SqidEvent extends Model
         return $this->belongsTo(Parcel::class);
     }
 
+    /** @return BelongsTo<TargetArea, $this> the visitor's look-alike neighbors */
+    public function lookalikeArea(): BelongsTo
+    {
+        return $this->belongsTo(TargetArea::class, 'lookalike_area_id')->withoutGlobalScopes();
+    }
+
     /** @return HasMany<SqidEmailLookup, $this> */
     public function emailLookups(): HasMany
     {

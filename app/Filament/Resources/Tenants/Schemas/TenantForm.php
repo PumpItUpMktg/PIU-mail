@@ -101,6 +101,26 @@ class TenantForm
                             ->afterStateHydrated(fn (TextInput $component) => $component->state(null))
                             ->dehydrated(fn (?string $state) => filled($state)),
                     ]),
+                Section::make('Website visitors (SQID)')
+                    ->description('When a website visitor\'s home is added, its look-alike neighbors get a Target Area of their own, Pending approval, found the way a Joby job\'s are. Applies to areas made from now on. Spends nothing; owner traces and email and phone checks stay manual.')
+                    ->schema([
+                        Select::make('sqid_lookalikes')
+                            ->label('Look-alike homes per visitor')
+                            ->options(array_combine(Tenant::SQID_LOOKALIKE_COUNTS, Tenant::SQID_LOOKALIKE_COUNTS))
+                            ->default(50)
+                            ->selectablePlaceholder(false)
+                            ->required(),
+                        TextInput::make('sqid_radius_m')
+                            ->label('Search radius')
+                            ->numeric()
+                            ->integer()
+                            ->minValue(50)
+                            ->maxValue(5000)
+                            ->suffix('m')
+                            ->default(800)
+                            ->required(),
+                    ])
+                    ->columns(2),
                 Section::make('Joby')
                     ->description('Joby API key: reads leads, invoices and settings; "Add to Joby" and text-in also create and update leads. Stored encrypted; never shown again. Leave blank to keep the current key.')
                     ->schema([
