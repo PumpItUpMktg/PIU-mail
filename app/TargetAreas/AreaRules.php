@@ -62,6 +62,8 @@ final class AreaRules
         }
         foreach (self::CHECKS as $check) {
             $d["joby_{$check}"] = true;
+            // A website visitor's look-alike area: checks by hand unless turned on.
+            $d["visitor_{$check}"] = false;
         }
 
         return $d;
@@ -97,6 +99,7 @@ final class AreaRules
         }
         foreach (self::CHECKS as $check) {
             $out["joby_{$check}"] = (bool) $v["joby_{$check}"];
+            $out["visitor_{$check}"] = (bool) $v["visitor_{$check}"];
         }
 
         return $out;
@@ -178,9 +181,21 @@ final class AreaRules
     /** @return array<string, bool> trace / emails / phones run by themselves on a Joby job's area */
     public function jobyChecks(): array
     {
+        return $this->checks('joby');
+    }
+
+    /** @return array<string, bool> trace / emails / phones run by themselves on a website visitor's look-alike area */
+    public function visitorChecks(): array
+    {
+        return $this->checks('visitor');
+    }
+
+    /** @return array<string, bool> */
+    private function checks(string $source): array
+    {
         $c = [];
         foreach (self::CHECKS as $check) {
-            $c[$check] = (bool) $this->values["joby_{$check}"];
+            $c[$check] = (bool) $this->values["{$source}_{$check}"];
         }
 
         return $c;

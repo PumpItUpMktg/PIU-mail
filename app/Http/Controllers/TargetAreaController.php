@@ -27,6 +27,7 @@ use App\TargetAreas\NameGenerator;
 use App\TargetAreas\ParcelFeatures;
 use App\TargetAreas\SeedResolver;
 use App\TargetAreas\TargetAreaBuilder;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -463,7 +464,7 @@ class TargetAreaController extends Controller
      * What an automatic area's setup did, in plain lines for the area page.
      *
      * @param  array<string, mixed>  $steps
-     * @return array{job: mixed, paid: float, homes: int, trace: string, emails: string}
+     * @return array{source: string, visited: ?string, home: ?string, town: ?string, job: mixed, paid: float, homes: int, trace: string, emails: string, phones: string}
      */
     private static function autoSummary(array $steps): array
     {
@@ -473,11 +474,17 @@ class TargetAreaController extends Controller
                 'started' => $running,
                 'done' => $done,
                 'failed' => 'Did not finish: '.($s['note'] ?? 'unknown error').' Run it by hand.',
-                default => 'Not run: '.($s['note'] ?? '').' Run it by hand.',
+                default => str_contains((string) ($s['note'] ?? ''), 'by hand') ? 'Not run: '.$s['note'] : 'Not run: '.($s['note'] ?? '').' Run it by hand.',
             };
         };
 
+        $visited = isset($steps['visited_at']) ? CarbonImmutable::parse($steps['visited_at'])->timezone((string) config('piu.timezone')) : null;
+
         return [
+            'source' => ($steps['source'] ?? 'joby') === 'website_visitor' ? 'website_visitor' : 'joby',
+            'visited' => $visited?->format('M j, Y'),
+            'home' => isset($steps['home']) ? (string) $steps['home'] : null,
+            'town' => isset($steps['town']) ? (string) $steps['town'] : null,
             'job' => $steps['job'] ?? null,
             'paid' => (float) ($steps['paid'] ?? 0),
             'homes' => (int) ($steps['homes'] ?? 0),

@@ -27,6 +27,7 @@ it('starts every company at today\'s values and keeps saved values in range', fu
         ->and($rules->frequencyCapDays())->toBe(90)
         ->and($rules->weights())->toBe(LookalikeFinder::WEIGHTS)
         ->and($rules->jobyChecks())->toBe(['trace' => true, 'emails' => true, 'phones' => true])
+        ->and($rules->visitorChecks())->toBe(['trace' => false, 'emails' => false, 'phones' => false])
         ->and($rules->criteria()->toArray())->toBe(LookalikeCriteria::make(['max_homes' => 50])->toArray());
 
     $n = AreaRules::normalize(['radius_m' => 99999, 'min_score' => -5, 'year_weight' => 400, 'lot_on' => false, 'homes_per_area' => '']);
