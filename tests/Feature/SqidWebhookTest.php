@@ -89,6 +89,6 @@ it('shows deliveries in admin to super admins only', function () {
     sqidPost(sqidSample())->assertOk();
     $admin = User::factory()->superAdmin()->create();
 
-    $this->actingAs($admin)->get('/admin/website-visitors')->assertOk()->assertSee('Sandbox test')->assertSee('Test Visitor');
+    $this->actingAs($admin)->get('/admin/website-visitors')->assertOk()->assertSee('Sandbox test')->assertSee('Sandbox (not used)');
     $this->actingAs(User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => Role::Office]))->get('/admin/website-visitors')->assertForbidden();
 });

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ProcessSqidVisitor;
 use App\Models\SqidEvent;
 use App\Models\Tenant;
 use App\Support\CurrentTenant;
@@ -10,12 +11,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * POST /webhooks/sqid: SQID's webhook (console > Webhooks, event
- * visitor.identification.created.v2, "Once per visitor"). SQID's only check
+ * POST /webhooks/sqid: SQID's webhook (console > Webhooks, event "Visitor
+ * identified", visitor.identification.created). SQID's only check
  * is HTTP Basic auth with the username and password set on the endpoint, so
  * SQID_WEBHOOK_USERNAME / SQID_WEBHOOK_PASSWORD must both be set and match.
- * Part 1 keeps each delivery as sent (sqid_events) for SQID_TENANT; nothing
- * is matched, mailed or pushed to Joby yet.
+ * Each delivery is kept as sent (sqid_events) for SQID_TENANT, then
+ * ProcessSqidVisitor finds the visitor's home (part 2). Nothing is mailed or
+ * pushed to Joby from here.
  */
 class SqidWebhookController extends Controller
 {
@@ -53,6 +55,9 @@ class SqidWebhookController extends Controller
             ['type' => $body['type'], 'sandbox' => ($body['sandbox'] ?? false) === true, 'payload' => $body, 'received_at' => now()],
         ));
         Cache::forever(self::LAST_EVENT_KEY, now()->toIso8601String());
+        if ($event->wasRecentlyCreated) {
+            ProcessSqidVisitor::dispatch($event->id);
+        }
 
         return response()->json(['ok' => true, 'duplicate' => ! $event->wasRecentlyCreated]);
     }
