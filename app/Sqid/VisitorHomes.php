@@ -47,6 +47,7 @@ final class VisitorHomes
         private readonly Eligibility $eligibility,
         private readonly SeedResolver $resolver,
         private readonly NameGenerator $names,
+        private readonly VisitorOwner $owners,
     ) {}
 
     public function process(SqidEvent $event, ?SqidClient $client = null): SqidEvent
@@ -163,8 +164,10 @@ final class VisitorHomes
         $lookalike = $earlier === null ? null : TargetArea::withoutGlobalScopes()->whereNull('deleted_at')->find($earlier->lookalike_area_id);
         if ($lookalike !== null) {
             $event->target_area_id = $lookalike->id;
+            $this->done($event, SqidEvent::ALREADY_LISTED, $lookalike->name);
+            $this->owners->save($event);
 
-            return $this->done($event, SqidEvent::ALREADY_LISTED, $lookalike->name);
+            return $event;
         }
 
         $tenant = Tenant::query()->findOrFail($event->tenant_id);
@@ -186,6 +189,8 @@ final class VisitorHomes
         $event->target_area_id = $area->id;
 
         $this->done($event, $added ? SqidEvent::ADDED : SqidEvent::ALREADY_LISTED, $area->name);
+        // The visitor's name, emails and phone go on the home's owner record (VisitorOwner).
+        $this->owners->save($event);
         if ($added) {
             // Its look-alike neighbors get an area of their own (VisitorLookalikes).
             CreateVisitorLookalikeArea::dispatch($event->id)->afterCommit();

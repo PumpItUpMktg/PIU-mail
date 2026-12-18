@@ -120,7 +120,7 @@ final class VisitorLookalikes
      * look-alike area. A visitors area left with no homes is removed, since it
      * was made only to hold them and is never mailed while Pending approval.
      */
-    private function moveHome(SqidEvent $event, TargetArea $area): void
+    public function moveHome(SqidEvent $event, TargetArea $area): void
     {
         $monthly = TargetArea::withoutGlobalScopes()->find($event->target_area_id);
         if ($monthly !== null && $monthly->seed_type === SeedType::WebsiteVisitor && $monthly->status === TargetAreaStatus::PendingApproval) {

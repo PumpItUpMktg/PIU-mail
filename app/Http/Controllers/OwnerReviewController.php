@@ -11,6 +11,7 @@ use App\Owners\EmailChecks;
 use App\Owners\PhoneChecks;
 use App\Owners\TracerfyCsv;
 use App\Owners\ZeroBounceClient;
+use App\Sqid\VisitorOwner;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -66,6 +67,7 @@ class OwnerReviewController extends Controller
                 ],
                 'status' => $o === null || $o->fullName() === null ? 'not_found' : $o->review_status,
                 'traced_at' => $o?->traced_at?->setTimezone(config('piu.timezone'))->format('M j, Y'),
+                'from_visitor' => $o?->source === VisitorOwner::SOURCE,
             ];
         })->values();
 

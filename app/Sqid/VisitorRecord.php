@@ -84,6 +84,28 @@ final class VisitorRecord
         return $phone === null ? null : substr($phone, 0, 32);
     }
 
+    /**
+     * The visitor's name: traits.first_name / last_name (or the same at the
+     * top level), else a full name split at its last word.
+     *
+     * @return array{first: ?string, last: ?string}|null
+     */
+    public function name(): ?array
+    {
+        $first = self::text($this->get('traits.first_name') ?? $this->get('first_name'));
+        $last = self::text($this->get('traits.last_name') ?? $this->get('last_name'));
+        if ($first === null && $last === null) {
+            $full = self::text($this->get('traits.name') ?? $this->get('traits.full_name') ?? $this->get('full_name') ?? $this->get('name'));
+            if ($full === null || str_contains($full, '@')) {
+                return null;
+            }
+            $at = mb_strrpos($full, ' ');
+            [$first, $last] = $at === false ? [null, $full] : [mb_substr($full, 0, $at), mb_substr($full, $at + 1)];
+        }
+
+        return ['first' => $first === null ? null : mb_substr($first, 0, 80), 'last' => $last === null ? null : mb_substr($last, 0, 80)];
+    }
+
     /** Two-letter state: "NJ", "nj" or "New Jersey" -> NJ. */
     public static function state(mixed $value): ?string
     {
