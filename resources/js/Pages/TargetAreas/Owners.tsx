@@ -13,6 +13,7 @@ type Row = {
     emails: number;
     status: 'pending' | 'approved' | 'rejected' | 'not_found';
     traced_at: string | null;
+    from_visitor: boolean;
     detail: Detail | null;
 };
 
@@ -216,7 +217,7 @@ export default function Owners({ area, homes, canReview, emailCheck, phoneCheck 
                                         </td>
                                         <td className="p-2">
                                             {STATUS[h.status]}
-                                            {h.traced_at && <div className="text-xs text-slate-500">traced {h.traced_at}</div>}
+                                            {h.traced_at && <div className="text-xs text-slate-500">{h.from_visitor ? 'website visitor' : 'traced'} {h.traced_at}</div>}
                                             {h.detail?.edited_at && <div className="text-xs text-slate-500">edited {h.detail.edited_at}</div>}
                                         </td>
                                         <td className="p-2">
